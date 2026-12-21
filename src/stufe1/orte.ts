@@ -8,6 +8,7 @@ import {
   istKeinName,
   tokens,
   type Kandidat,
+  type Schutz,
 } from './werkzeuge.ts';
 
 const SUFFIX = '(?:straße|strasse|str\\.?|weg|allee|platz|gasse|ring|damm|ufer|anlage|steig|pfad|chaussee|markt|berg|feld|hof|garten|park|graben|kai|stieg|twiete|promenade|zeile)';
@@ -68,7 +69,7 @@ function adressen(text: string, aus: Kandidat[]) {
 
 const ORT_PRAEFIX = new Set(['bad', 'sankt', 'st.', 'bergisch', 'schwäbisch', 'frankfurt', 'halle', 'mülheim', 'freiburg', 'neustadt', 'villingen', 'rheda', 'markt', 'neu']);
 
-function plzOrt(text: string, aus: Kandidat[], orte: Set<string>) {
+function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schutz[]) {
   const re = /(?<![\p{L}\p{N}.,/:-])(?:D\s?-?\s?)?(\d{5})(?!\d)[ \t]+([\p{L}][\p{L}.]*(?:-[\p{L}][\p{L}.]*)*)(?:[ \t]([\p{L}][\p{L}.]*(?:-[\p{L}]+)*))?(?:[ \t](?:an der|am|im|in der|ob der|vor der|a\.\s?d\.|a\.\s?M\.|\/)\s?[\p{L}][\p{L}.]*)?/gu;
   for (const m of text.matchAll(re)) {
     const ort1 = m[2].length > 4 ? m[2].replace(/\.$/, '') : m[2];
@@ -84,6 +85,8 @@ function plzOrt(text: string, aus: Kandidat[], orte: Set<string>) {
     if (!m[3] || !ORT_PRAEFIX.has(n1)) ende = ortAnfang + ort1.length;
     else if (text[ende - 1] === '.') ende--;
     const plzStart = m.index + m[0].indexOf(m[1]);
+    // Abrechnungsziffer nach EBM ("03040 Zusatzpauschale"): weder Postleitzahl noch Ort
+    if (ziffern.some((z) => z.start < plzStart + 5 && plzStart < z.ende)) continue;
     add(aus, 'PLZ', plzStart, plzStart + 5, 'plz', 'Fünfstellige Postleitzahl vor Ortsname', 74);
     const ortStart = m.index + m[0].indexOf(ort1, m[0].indexOf(m[1]) + 5);
     add(aus, 'ORT', ortStart, ende, 'ort-nach-plz', 'Ortsname nach Postleitzahl', 74);
@@ -301,11 +304,11 @@ function stationZimmer(text: string, aus: Kandidat[]) {
   }
 }
 
-export function findeOrte(text: string): Kandidat[] {
+export function findeOrte(text: string, ziffern: Schutz[] = []): Kandidat[] {
   const aus: Kandidat[] = [];
   const orte = new Set<string>();
   adressen(text, aus);
-  plzOrt(text, aus, orte);
+  plzOrt(text, aus, orte, ziffern);
   orteSonst(text, aus, orte);
   verfolgeOrte(text, aus, orte);
   einrichtungen(text, aus);

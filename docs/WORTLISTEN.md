@@ -84,7 +84,24 @@ BfArM-Kataloge in `fachwoerter-bfarm-1/2.ts`, weitere aus der EMA-Liste in `fach
 - Umfang: 125.914 Wörter in fünf Dateien (jede unter der Chunk-Grenze von Vite), 601 Katalog-Eponyme.
 - Verwendung: **nur** für die Verdachtsstellen: ein Wort aus dem Fachwörterbuch ist kein Namensverdacht –
   außer nach Anrede/Titel, nach einem Verwandtschaftswort, im Namensfeld, in der Unterschrift, nach einem
-  Einrichtungswort und als Straßenname mit Hausnummer. Die Erkennung selbst nutzt die Wortliste nicht.
+  Einrichtungswort und als Straßenname mit Hausnummer. Die Erkennung nutzt sie nur an einer Stelle: Ein Fachwort nach
+  einem Vornamen gilt nicht als dessen Nachname.
+
+## Arzneimittel- und Wirkstoffnamen aus Wikidata
+
+`arzneimittel.ts`, 14.156 Wörter, 105 kB. Dient demselben Zweck wie das Fachwörterbuch, steht aber in einer eigenen Liste
+(`W.arzneimittel`): **nur als ganzes Wort vergleichen.** Mit Beugungsendungen oder als Baustein zusammengesetzter Wörter ergaben
+einige dieser Wörter Familiennamen, die dann nicht mehr gemeldet wurden.
+
+- **Auswahl:** Datenobjekte mit ATC-Code, mit INN, „Wirkstoff in“ oder „hat Wirkstoff“, Unterklassen von Arzneimittel und
+  pharmazeutisches Produkt, Medikamente zur Behandlung einer Krankheit. Objekte, die nur eine DrugBank-Nummer haben, fehlen
+  absichtlich: überwiegend Laborchemikalien, sie verdoppeln die Liste fast ohne Nutzen.
+- **Bezeichnungen:** Name, Aliasse und INN in Deutsch, Englisch und sprachübergreifend; davon das erste Wort (bei mehrteiligen
+  Handelsnamen steht der Name vorn), ab 4 Buchstaben, ohne kurze Abkürzungen.
+- **Herausgefiltert:** alle 792.723 Namensformen aus Wikidata (nicht nur die ausgelieferte Namensbremse), alle eigenen
+  Namenslisten, Eponyme, Gemeinden und Orte – auch in Teilen von Bindestrich-Wörtern – sowie alles, was schon in einer anderen
+  Liste steht. Ein Arzneiname, der zugleich ein Name ist, schützt also nicht.
+- **Neu erzeugen**, wenn sich eine Namensliste oder eine andere Fachwortliste ändert.
 
 ## Englische Allgemeinwörter
 
@@ -110,6 +127,12 @@ BfArM-Kataloge in `fachwoerter-bfarm-1/2.ts`, weitere aus der EMA-Liste in `fach
 **Handgepflegte Ergänzung:** `DIAGNOSE_BEGRIFFE` in `erhalt.ts` – häufige Diagnosen und
 Befundwörter der Familienanamnese (Apoplex, Gicht, Krebs, Abstrich …). Nur im Kontext eines Verwandtschafts-
 oder Rollenworts benutzt, damit „Herr Krebs“ weiterhin ein Name bleibt.
+
+## Bewusst nicht aufgenommen: Abrechnungsziffern
+
+Es gibt keine Liste gültiger GOÄ- oder EBM-Ziffern. Eine solche Liste würde fast jede kleine Zahl schützen, auch Patienten- und
+Fallnummern. `src/stufe1/abrechnung.ts` entscheidet nur nach dem Zusammenhang. Der EBM-Katalog scheidet zusätzlich aus, weil
+die Weitergabe der Stammdatei in einem öffentlichen Paket nicht geklärt ist.
 
 ## Eigene Zusammenstellungen
 

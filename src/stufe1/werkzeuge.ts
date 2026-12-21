@@ -47,6 +47,7 @@ export interface Schutz {
 const nachgeladen = {
   haeufig: new Set<string>(),
   fachwoerter: new Set<string>(),
+  arzneimittel: new Set<string>(),
   eponymeKatalog: new Set<string>(),
   englisch: new Set<string>(),
   namensbremse: new Set<string>(),
@@ -102,6 +103,13 @@ export const W = {
     return geladen(nachgeladen.fachwoerter);
   },
   /**
+   * Arzneimittel- und Wirkstoffnamen aus Wikidata, die in keiner anderen Liste stehen. Zweck wie fachwoerter, aber NUR als
+   * ganzes Wort vergleichen: Mit Beugungsendungen oder als Teil zusammengesetzter Wörter ergeben sie auch Familiennamen.
+   */
+  get arzneimittel(): Set<string> {
+    return geladen(nachgeladen.arzneimittel);
+  },
+  /**
    * Personennamen aus Eponym-Zusammenhängen der BfArM-Kataloge (nicht in den Namenslisten). Anders als W.eponyme
    * nur zusammen mit einem Eponym-Zusammenhang geschützt ("X-Syndrom", "X'sche", "nach X", "X Syndrom"), nie allein –
    * kurze Katalog-Eponyme sind oft zugleich seltene Familiennamen.
@@ -139,11 +147,13 @@ export function ladeWoerterbuecher(): Promise<void> {
     import('../woerterbuecher/fachwoerter-ema.ts'),
     import('../woerterbuecher/fachwoerter-openthesaurus-1.ts'),
     import('../woerterbuecher/fachwoerter-openthesaurus-2.ts'),
+    import('../woerterbuecher/arzneimittel.ts'),
     import('../woerterbuecher/englisch.ts'),
     import('../woerterbuecher/namensbremse.ts'),
-  ]).then(([h, b1, b2, ema, t1, t2, en, nb]) => {
+  ]).then(([h, b1, b2, ema, t1, t2, am, en, nb]) => {
     for (const w of menge(h.HAEUFIGE_WOERTER)) nachgeladen.haeufig.add(w);
     for (const f of [b1, b2, ema, t1, t2]) vorderdekodiert(f.FACHWOERTER_KODIERT, nachgeladen.fachwoerter);
+    vorderdekodiert(am.ARZNEIMITTEL_KODIERT, nachgeladen.arzneimittel);
     for (const w of b1.EPONYME_KATALOG.split(' ')) if (w) nachgeladen.eponymeKatalog.add(w);
     vorderdekodiert(en.ENGLISCH_KODIERT, nachgeladen.englisch);
     vorderdekodiert(nb.NAMENSBREMSE_KODIERT, nachgeladen.namensbremse);

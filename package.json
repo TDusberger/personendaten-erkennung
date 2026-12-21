@@ -1,6 +1,6 @@
 {
   "name": "personendaten-erkennung",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Regelbasierte Erkennung personenbezogener Angaben in deutschen (medizinischen) Texten. Läuft vollständig lokal, ohne Netz und ohne Sprachmodell.",
   "type": "module",
   "license": "SEE LICENSE IN LIZENZEN.md",
@@ -24,7 +24,8 @@
     "woerterbuecher:erzeugen": "node scripts/erzeuge-woerterbuecher.ts",
     "fachwoerter:erzeugen": "node scripts/erzeuge-fachwoerter.ts",
     "englisch:erzeugen": "node scripts/erzeuge-englisch.ts",
-    "namensbremse:erzeugen": "node scripts/erzeuge-namensbremse.ts"
+    "namensbremse:erzeugen": "node scripts/erzeuge-namensbremse.ts",
+    "arzneimittel:erzeugen": "node scripts/erzeuge-arzneimittel.ts"
   },
   "engines": { "node": ">=22.18" },
   "devDependencies": {

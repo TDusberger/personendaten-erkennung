@@ -77,6 +77,14 @@ Angaben mitliefern (in Programmen: `import { QUELLEN } from 'personendaten-erken
 - **Bearbeitet:** nur Handelsnamen (erstes Wort) und Wirkstoffbezeichnungen, die nicht schon in den Wörtern der BfArM-Kataloge stehen
 - **Dateien:** `src/woerterbuecher/fachwoerter-ema.ts`
 
+### Medizinisches Fachwörterbuch: Arzneimittel- und Wirkstoffnamen
+
+- **Quelle:** Wikidata, Datenobjekte zu Arzneimitteln und Wirkstoffen (mit ATC-Code, INN oder Wirkstoffangabe)
+- **Stand:** Abruf 21.12.2026
+- **Lizenz:** [Creative Commons Zero 1.0 (CC0, gemeinfrei)](https://creativecommons.org/publicdomain/zero/1.0/deed.de)
+- **Bearbeitet:** nur deutsche, englische und sprachübergreifende Bezeichnungen, davon Einzelwörter und erste Wörter; ohne Wörter, die auch Vor- oder Familienname oder Ort sind oder schon in einer anderen Liste stehen; dient allein dazu, Arzneinamen nicht als möglichen Namen zu melden
+- **Dateien:** `src/woerterbuecher/arzneimittel.ts`
+
 ### Medizinisches Fachwörterbuch: Befund-, Pflege- und Anatomiesprache
 
 - **Quelle:** OpenThesaurus – Synonyme und Assoziationen, © Daniel Naber (openthesaurus.de), Textversion

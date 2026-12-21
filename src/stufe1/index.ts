@@ -1,5 +1,6 @@
 // Stufe 1: regelbasierte Erkennung. Reine Funktion text → Funde[] (ohne Sprachmodell, ohne Netz).
 import type { Fund } from '../typen.ts';
+import { ABRECHNUNGSZIFFER, findeAbrechnungsziffern } from './abrechnung.ts';
 import { findeBerufe } from './beruf.ts';
 import { findeDaten } from './daten.ts';
 import { findeMuster } from './muster.ts';
@@ -91,16 +92,20 @@ function vereinheitliche(funde: Fund[]): void {
 /** Kette akademischer Titel unmittelbar vor einer Stelle ("Prof. Dr. med. ", "Dipl.-Psych. ", "PD Dr. "). */
 const TITEL_DAVOR = /(?<![\p{L}\p{N}.-])(?:(?:Prof\.|Dr\.(?:[ \t]?(?:med|rer|phil|jur|dent|vet|nat|pol|oec|ing|habil|h\.[ \t]?c|mult)\.)*(?:-Ing\.)?|PD|Priv\.-Doz\.|apl\.[ \t]?Prof\.|Dipl\.-[\p{L}]+\.?|cand\.[ \t]?(?:med|pharm|psych|dent)\.|MUDr\.|Mag\.|M\.[ \t]?Sc\.|B\.[ \t]?Sc\.)[ \t]+)+$/u;
 
+/** Regeln für Nummern mit eigenem Etikett oder gültiger Prüfziffer: gelten auch dort, wo eine Abrechnungsziffer stehen könnte. */
+const ETIKETTIERT = /^(?:(?:fall|patienten|auftrags|vorgangs|personal|arzt)nummer-kontext|nummer-verfolgt|kvnr|ausweis|ik-|aktenzeichen|iban|kreditkarte|rvnr|steuer-id)/;
+
 const PERSONEN = new Set(['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON']);
 
 export function erkenneStufe1Detail(text: string, opt: Stufe1Optionen = {}): Stufe1Ergebnis {
   // Ohne Häufigkeitsliste wären Fachwörter nach Rollenwörtern wieder Namen: lieber abbrechen als still schlechter erkennen
   pruefeGeladen();
   const klein = istKleinschreibText(text);
+  const ziffern = findeAbrechnungsziffern(text);
   const kandidaten: Kandidat[] = [
     ...findeMuster(text),
     ...findeDaten(text),
-    ...findeOrte(text),
+    ...findeOrte(text, ziffern),
     ...findeNamen(text, klein),
     ...findeBerufe(text, klein),
   ]
@@ -109,8 +114,10 @@ export function erkenneStufe1Detail(text: string, opt: Stufe1Optionen = {}): Stu
       const e = bisFeldgrenze(text, k.start, k.ende);
       return e === null ? null : e === k.ende ? k : { ...k, ende: e };
     })
-    .filter((k): k is Kandidat => k !== null && k.ende > k.start);
-  const schutz = findeSchutz(text);
+    .filter((k): k is Kandidat => k !== null && k.ende > k.start)
+    // Abrechnungsziffern sind weder Jahr ("2006") noch Rufnummer oder Kennnummer ("11302X")
+    .filter((k) => ETIKETTIERT.test(k.regel) || !ziffern.some((z) => ueberlappt(z, k)));
+  const schutz = [...findeSchutz(text), ...ziffern];
   const eigene = eigeneBereiche(text, opt.eigeneEinrichtungen ?? []);
 
   // Verfolgte Namen und Namen allein aus dem Wörterbuch wachsen nicht in eine längere Entität anderen Typs hinein
@@ -212,13 +219,14 @@ export function erkenneStufe1Detail(text: string, opt: Stufe1Optionen = {}): Stu
 
 /**
  * Schutzbereiche eines Textes (Eponyme, Wirkstoffe, Laborparameter, Familienanamnese, Fachgebiete, Studienkennungen)
- * sowie feste englische Wendungen und eigene Einrichtungen – für Stufe 2: Vorschläge darin werden nicht ersetzt, nur als Hinweis gezeigt.
+ * sowie Abrechnungsziffern, feste englische Wendungen und eigene Einrichtungen – für Stufe 2: Vorschläge darin werden nicht ersetzt, nur als Hinweis gezeigt.
  */
 export function schutzbereiche(text: string, opt: Stufe1Optionen = {}): Schutz[] {
   pruefeGeladen();
-  return [...findeSchutz(text), ...findeWendungen(text), ...eigeneBereiche(text, opt.eigeneEinrichtungen ?? [])];
+  return [...findeSchutz(text), ...findeAbrechnungsziffern(text), ...findeWendungen(text), ...eigeneBereiche(text, opt.eigeneEinrichtungen ?? [])];
 }
 
+export { ABRECHNUNGSZIFFER };
 export { istErhaltText } from './schutz.ts';
 export { WENDUNG } from './wendungen.ts';
 

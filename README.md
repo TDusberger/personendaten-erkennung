@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.0.0
+npm install github:TDusberger/personendaten-erkennung#v1.1.0
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -21,13 +21,14 @@ npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch 
 ```js
 import { erkenneStufe1, ladeWoerterbuecher } from 'personendaten-erkennung';
 
-await ladeWoerterbuecher(); // einmal: lädt rund 1,6 MB Wortlisten nach (gzip 0,6 MB)
+await ladeWoerterbuecher(); // einmal: lädt rund 1,7 MB Wortlisten nach (gzip 0,7 MB)
 const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // synchron
 // [{ typ: 'PATIENT', start: 5, ende: 24, text: 'Ludwig Brandstätter', regel: …, begruendung: …, entitaet: … }, …]
 ```
 
 - `start` und `ende` sind JavaScript-String-Indizes (UTF-16), `ende` exklusiv: `text.slice(f.start, f.ende) === f.text`.
 - Gleiche `entitaet` = dieselbe Person oder Angabe.
+- `schutzbereiche(text)` nennt Stellen, die keine Personendaten sind (Eponyme, Wirkstoffe, Abrechnungsziffern …), mit Grund.
 - **Vor `ladeWoerterbuecher()` bricht jede Erkennung mit einem Fehler ab** – sie läuft nie still mit weniger Wörtern.
 - `{ eigeneEinrichtungen: ['Universitätsklinikum Musterstadt'] }` als zweiter Parameter lässt eigene Einrichtungen stehen.
 
@@ -37,6 +38,18 @@ const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // sy
 | `personendaten-erkennung/bausteine` | Wortlisten, Datums- und Prüfsummenfunktionen, einzelne Regeln; weniger stabil, Version fest einbinden |
 | `personendaten-erkennung/ersatzdaten` | Gemeinden mit PLZ und Einwohnerzahl, Geschlecht von Vornamen (für erfundene Ersatzwerte; groß, mit `import()` laden) |
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
+
+## Änderungen
+
+**1.1.0**
+
+- Abrechnungsziffern (GOÄ, GOZ, BEMA, EBM) bleiben stehen. Erkannt werden sie am Zusammenhang: Spaltenkopf, Gebührenordnung
+  im Satz oder Form der Rechnungszeile. Vorher wurde „2006“ manchmal als Jahr und „03040“ als Postleitzahl ersetzt.
+  Rechnungs-, Patienten-, Fall- und Versichertennummern werden weiter ersetzt.
+- `schutzbereiche` liefert diese Stellen mit dem Grund `ABRECHNUNGSZIFFER` (neuer Export).
+- Neue Wortliste: Arzneimittel- und Wirkstoffnamen aus Wikidata (CC0).
+
+**1.0.0** – erste Fassung.
 
 ## Lizenz
 
@@ -67,6 +80,7 @@ gehören nach `.cache/woerterbuecher/` und **nie ins Repository**. Einzelheiten 
 | | `medicines-output-medicines-report_en.xlsx` | [ema.europa.eu](https://www.ema.europa.eu/en/medicines/download-medicine-data) → Medicines |
 | `npm run englisch:erzeugen` | `scowl/scowl-2020.12.07/` | [SourceForge](https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz), entpacken |
 | `npm run namensbremse:erzeugen` | Vor- und Familiennamen aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu |
+| `npm run arzneimittel:erzeugen` | Arzneimittel und Wirkstoffe aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu; braucht die Rohdaten der Namensbremse |
 
-Reihenfolge: woerterbuecher → fachwoerter → englisch → namensbremse, jeweils auch, wenn sich eine vorher erzeugte oder eine
+Reihenfolge: woerterbuecher → fachwoerter → englisch → namensbremse → arzneimittel, jeweils auch, wenn sich eine vorher erzeugte oder eine
 handgepflegte Namensliste ändert. Danach Quelle und Stand in `src/quellen.ts` nachführen und `npm run lizenzen:schreiben`.

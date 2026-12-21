@@ -5,6 +5,7 @@
 //
 // Vor dem Laden bricht jede Erkennung mit einem Fehler ab.
 export {
+  ABRECHNUNGSZIFFER,
   eigeneBereiche,
   erkenneStufe1,
   erkenneStufe1Detail,

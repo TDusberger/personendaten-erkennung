@@ -96,6 +96,16 @@ export const QUELLEN: Quelle[] = [
     dateien: ['fachwoerter-ema.ts'],
   },
   {
+    was: 'Medizinisches Fachwörterbuch: Arzneimittel- und Wirkstoffnamen',
+    quelle: 'Wikidata, Datenobjekte zu Arzneimitteln und Wirkstoffen (mit ATC-Code, INN oder Wirkstoffangabe)',
+    stand: 'Abruf 21.12.2026',
+    lizenz: 'Creative Commons Zero 1.0 (CC0, gemeinfrei)',
+    url: 'https://creativecommons.org/publicdomain/zero/1.0/deed.de',
+    bearbeitet:
+      'nur deutsche, englische und sprachübergreifende Bezeichnungen, davon Einzelwörter und erste Wörter; ohne Wörter, die auch Vor- oder Familienname oder Ort sind oder schon in einer anderen Liste stehen; dient allein dazu, Arzneinamen nicht als möglichen Namen zu melden',
+    dateien: ['arzneimittel.ts'],
+  },
+  {
     was: 'Medizinisches Fachwörterbuch: Befund-, Pflege- und Anatomiesprache',
     quelle: 'OpenThesaurus – Synonyme und Assoziationen, © Daniel Naber (openthesaurus.de), Textversion',
     stand: 'Abruf Dezember 2026',
