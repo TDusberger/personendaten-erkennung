@@ -137,7 +137,8 @@ export const W = {
 
 /**
  * Lädt die großen Wortlisten nach (dynamischer Import → eigene Dateien vom selben Ursprung, kein Fremdserver). Einmal
- * abwarten, bevor erkannt wird; danach ist alles synchron.
+ * abwarten, bevor erkannt wird; danach ist alles synchron. Schlägt das Laden fehl (Netzfehler), wird das Versprechen
+ * abgelehnt; ein erneuter Aufruf lädt neu.
  */
 export function ladeWoerterbuecher(): Promise<void> {
   laden ??= Promise.all([
@@ -158,6 +159,10 @@ export function ladeWoerterbuecher(): Promise<void> {
     vorderdekodiert(en.ENGLISCH_KODIERT, nachgeladen.englisch);
     vorderdekodiert(nb.NAMENSBREMSE_KODIERT, nachgeladen.namensbremse);
     bereit = true;
+  }).catch((fehler: unknown) => {
+    // Fehlgeschlagenes Laden nicht merken: Der nächste Aufruf versucht es neu
+    laden = null;
+    throw fehler;
   });
   return laden;
 }
@@ -349,6 +354,36 @@ export function siehtWieSachwortAus(w: string): boolean {
     W.berufe.has(n) ||
     SACH_ENDUNG.test(w) ||
     istKuerzel(w)
+  );
+}
+
+/** Zweiter Teil vieler Familiennamen ("Rosenbaum", "Schönfeld"): macht aus zwei Wörtern keinen Sachbegriff */
+const NAMENS_ENDE = /(?:baum|stein|berg|berger|feld|bach|bacher|mann|thal|hof|hofer|wald|burg|burger|dorf|meier|maier|mayer|meyer|mueller|huber|bauer|hauer|stern|vogel|hahn|busch|blum|horst|kamp|brink|heim|hausen|brand|brecht|schmidt|holz|kopf|land|hardt|hart|reich|rich|wein|korn|frau)$/;
+
+/** Aus zwei bekannten Wörtern zusammengesetzt ("Abschlussgespräch", "Entlassbrief", mit Fugen-s/-n)? */
+function zusammengesetzt(n: string): boolean {
+  if (n.length < 8 || NAMENS_ENDE.test(n)) return false;
+  const wort = (x: string) => W.haeufig.has(x) || W.allgemein.has(x) || W.medizin.has(x) || W.fach.has(x) || W.einrichtung.has(x) || (x.length >= 5 && W.fachwoerter.has(x));
+  for (let i = 3; i <= n.length - 4; i++) {
+    if (!wort(n.slice(i))) continue;
+    const vorn = n.slice(0, i);
+    if (wort(vorn) || (vorn.length >= 5 && (wort(vorn.replace(/(?:s|n|en|es)$/, '')) || wort(`${vorn}e`) || wort(`${vorn}en`)))) return true;
+  }
+  return false;
+}
+
+/**
+ * Bekanntes Sach- oder Fachwort laut Wortlisten (nicht nach der bloßen Endung), auch als Zusammensetzung aus zwei
+ * bekannten Wörtern. Wörter aus den Namenslisten nie.
+ */
+export function bekanntesSachwort(w: string): boolean {
+  if (istName(w)) return false;
+  const teile = w.split('-').filter(Boolean);
+  if (teile.length > 1) return teile.some((x) => !istName(x) && bekanntesSachwort(x)) && !teile.some(istName);
+  const n = normal(w);
+  return (
+    istKeinName(w) || W.eponyme.has(n) || W.produkte.has(n) || W.diagnosen.has(n) || W.berufe.has(n) ||
+    W.haeufig.has(n) || W.fachwoerter.has(n) || W.arzneimittel.has(n) || zusammengesetzt(n)
   );
 }
 

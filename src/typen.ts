@@ -48,6 +48,7 @@ export const ERSETZ_TYPEN = [
   // Sozialdaten
   'BERUF',
   'ARBEITGEBER',
+  'PERSONENMERKMAL', // Familienstand, Staatsangehörigkeit – nur als Feld in Lebenslauf, Personalbogen, Stammdaten
 ] as const;
 
 export type ErsetzTyp = (typeof ERSETZ_TYPEN)[number];

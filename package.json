@@ -1,20 +1,40 @@
 {
   "name": "personendaten-erkennung",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Regelbasierte Erkennung personenbezogener Angaben in deutschen (medizinischen) Texten. Läuft vollständig lokal, ohne Netz und ohne Sprachmodell.",
   "type": "module",
   "license": "SEE LICENSE IN LIZENZEN.md",
-  "repository": { "type": "git", "url": "git+https://github.com/TDusberger/personendaten-erkennung.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/TDusberger/personendaten-erkennung.git"
+  },
   "sideEffects": false,
   "exports": {
-    ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" },
-    "./bausteine": { "types": "./dist/bausteine.d.ts", "default": "./dist/bausteine.js" },
-    "./ersatzdaten": { "types": "./dist/ersatzdaten.d.ts", "default": "./dist/ersatzdaten.js" },
-    "./quellen": { "types": "./dist/quellen.d.ts", "default": "./dist/quellen.js" },
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./bausteine": {
+      "types": "./dist/bausteine.d.ts",
+      "default": "./dist/bausteine.js"
+    },
+    "./ersatzdaten": {
+      "types": "./dist/ersatzdaten.d.ts",
+      "default": "./dist/ersatzdaten.js"
+    },
+    "./quellen": {
+      "types": "./dist/quellen.d.ts",
+      "default": "./dist/quellen.js"
+    },
     "./lizenztexte/*": "./lizenztexte/*",
     "./package.json": "./package.json"
   },
-  "files": ["dist", "lizenztexte", "LICENSE", "LIZENZEN.md"],
+  "files": [
+    "dist",
+    "lizenztexte",
+    "LICENSE",
+    "LIZENZEN.md"
+  ],
   "scripts": {
     "build": "node -e \"fs.rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "prepare": "npm run build",
@@ -27,7 +47,9 @@
     "namensbremse:erzeugen": "node scripts/erzeuge-namensbremse.ts",
     "arzneimittel:erzeugen": "node scripts/erzeuge-arzneimittel.ts"
   },
-  "engines": { "node": ">=22.18" },
+  "engines": {
+    "node": ">=22.18"
+  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "typescript": "^7.0.2"

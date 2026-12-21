@@ -1,11 +1,13 @@
 // Stufe 1: regelbasierte Erkennung. Reine Funktion text → Funde[] (ohne Sprachmodell, ohne Netz).
 import type { Fund } from '../typen.ts';
 import { ABRECHNUNGSZIFFER, findeAbrechnungsziffern } from './abrechnung.ts';
+import { findeAngaben } from './angaben.ts';
 import { findeBerufe } from './beruf.ts';
 import { findeDaten } from './daten.ts';
 import { findeMuster } from './muster.ts';
 import { findeNamen } from './namen.ts';
 import { findeOrte } from './orte.ts';
+import { zusammenziehen } from './sperrung.ts';
 import { findeSchutz } from './schutz.ts';
 import { findeWendungen } from './wendungen.ts';
 import { findeTabellenfelder } from './tabelle.ts';
@@ -56,6 +58,11 @@ export interface Stufe1Optionen {
 
 /** Bereiche der eigenen Einrichtungen im Text (ganze Wörter, Groß-/Kleinschreibung egal). */
 export function eigeneBereiche(text: string, namen: string[]): Schutz[] {
+  if (!woerterbuecherGeladen()) return bereicheVon(text, namen);
+  const z = zusammenziehen(text);
+  return bereicheVon(z.text, namen).map((s) => ({ ...s, ...z.bereich(s.start, s.ende) }));
+}
+function bereicheVon(text: string, namen: string[]): Schutz[] {
   const aus: Schutz[] = [];
   for (const n of namen.map((x) => x.trim()).filter((x) => x.length >= 2)) {
     const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc(n).replace(/\\? /g, '[ \\t]+')}(?![\\p{L}\\p{N}])`, 'giu');
@@ -97,15 +104,52 @@ const ETIKETTIERT = /^(?:(?:fall|patienten|auftrags|vorgangs|personal|arzt)numme
 
 const PERSONEN = new Set(['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON']);
 
+/**
+ * Die Regel für Schulen und Institute kürzt keine Einrichtung, die eine andere Regel weiter fasst ("MRT Institut
+ * Dr. Rosenhain & Partner"): überlappende Stellen werden eine Einrichtung.
+ */
+function verbindeBildung(kandidaten: Kandidat[], gesperrt: (k: Kandidat) => boolean): void {
+  const andere = kandidaten.filter((k) => (k.typ === 'EINRICHTUNG' || k.typ === 'ARBEITGEBER') && k.regel !== 'einrichtung-bildung' && !gesperrt(k));
+  for (const b of kandidaten) {
+    if (b.regel !== 'einrichtung-bildung' || gesperrt(b)) continue;
+    for (let k = andere.find((x) => ueberlappt(x, b)); k; k = andere.find((x) => ueberlappt(x, b) && (x.start < b.start || x.ende > b.ende))) {
+      b.start = Math.min(b.start, k.start);
+      b.ende = Math.max(b.ende, k.ende);
+      b.prio = Math.max(b.prio, k.prio);
+      if (k.typ === 'ARBEITGEBER') b.typ = k.typ;
+    }
+  }
+}
+
+/** Funde und Schutzbereiche, immer in Positionen des übergebenen Textes (auch bei gesperrter Schrift). */
 export function erkenneStufe1Detail(text: string, opt: Stufe1Optionen = {}): Stufe1Ergebnis {
   // Ohne Häufigkeitsliste wären Fachwörter nach Rollenwörtern wieder Namen: lieber abbrechen als still schlechter erkennen
   pruefeGeladen();
+  const z = zusammenziehen(text);
+  if (z.text === text) return erkenne(text, opt);
+  const { funde, schutz } = erkenne(z.text, opt);
+  let bis = 0;
+  return {
+    funde: funde.map((f, i) => {
+      // Ein Fund in einem gesperrten Wort deckt die ganze Sperrung ab – außer dort steht schon der Nachbarfund
+      const ganz = z.bereich(f.start, f.ende);
+      const start = ganz.start < bis ? z.zuOriginal(f.start) : ganz.start;
+      const ende = funde[i + 1] && z.zuOriginal(funde[i + 1].start) < ganz.ende ? z.zuOriginal(f.ende) : ganz.ende;
+      bis = ende;
+      return { ...f, start, ende, text: text.slice(start, ende) };
+    }),
+    schutz: schutz.map((s) => ({ ...s, ...z.bereich(s.start, s.ende) })),
+  };
+}
+
+function erkenne(text: string, opt: Stufe1Optionen): Stufe1Ergebnis {
   const klein = istKleinschreibText(text);
   const ziffern = findeAbrechnungsziffern(text);
   const kandidaten: Kandidat[] = [
     ...findeMuster(text),
     ...findeDaten(text),
     ...findeOrte(text, ziffern),
+    ...findeAngaben(text),
     ...findeNamen(text, klein),
     ...findeBerufe(text, klein),
   ]
@@ -118,7 +162,9 @@ export function erkenneStufe1Detail(text: string, opt: Stufe1Optionen = {}): Stu
     // Abrechnungsziffern sind weder Jahr ("2006") noch Rufnummer oder Kennnummer ("11302X")
     .filter((k) => ETIKETTIERT.test(k.regel) || !ziffern.some((z) => ueberlappt(z, k)));
   const schutz = [...findeSchutz(text), ...ziffern];
-  const eigene = eigeneBereiche(text, opt.eigeneEinrichtungen ?? []);
+  const eigene = bereicheVon(text, opt.eigeneEinrichtungen ?? []);
+
+  verbindeBildung(kandidaten, (k) => (k.wortbasiert && schutz.some((s) => ueberlappt(s, k))) || eigene.some((s) => ueberlappt(s, k)));
 
   // Verfolgte Namen und Namen allein aus dem Wörterbuch wachsen nicht in eine längere Entität anderen Typs hinein
   // und spalten sie nicht ("BKK Linde" bleibt eine Kasse, auch wenn "Linde" sonst als Name verfolgt wird)
@@ -223,10 +269,12 @@ export function erkenneStufe1Detail(text: string, opt: Stufe1Optionen = {}): Stu
  */
 export function schutzbereiche(text: string, opt: Stufe1Optionen = {}): Schutz[] {
   pruefeGeladen();
-  return [...findeSchutz(text), ...findeAbrechnungsziffern(text), ...findeWendungen(text), ...eigeneBereiche(text, opt.eigeneEinrichtungen ?? [])];
+  const z = zusammenziehen(text);
+  return [...findeSchutz(z.text), ...findeAbrechnungsziffern(z.text), ...findeWendungen(z.text), ...bereicheVon(z.text, opt.eigeneEinrichtungen ?? [])].map((s) => ({ ...s, ...z.bereich(s.start, s.ende) }));
 }
 
 export { ABRECHNUNGSZIFFER };
+export { zusammenziehen, type Zusammengezogen } from './sperrung.ts';
 export { istErhaltText } from './schutz.ts';
 export { WENDUNG } from './wendungen.ts';
 

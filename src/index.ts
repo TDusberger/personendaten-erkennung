@@ -14,8 +14,10 @@ export {
   schutzbereiche,
   WENDUNG,
   woerterbuecherGeladen,
+  zusammenziehen,
   type Schutz,
   type Stufe1Ergebnis,
   type Stufe1Optionen,
+  type Zusammengezogen,
 } from './stufe1/index.ts';
 export { ERSETZ_TYPEN, type ErsetzTyp, type Fund } from './typen.ts';

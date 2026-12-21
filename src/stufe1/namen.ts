@@ -4,15 +4,18 @@ import type { ErsetzTyp } from '../typen.ts';
 import {
   W,
   abstand,
+  bekanntesSachwort,
   istGross,
   istKeinName,
   istKlein,
+  istKuerzel,
   normal,
   siehtWieSachwortAus,
   tokens,
   type Kandidat,
   type Token,
 } from './werkzeuge.ts';
+import { namenAusEmails } from './email-namen.ts';
 import { findeWendungen, imNamenszusammenhang } from './wendungen.ts';
 import { findeTabellenfelder, istEtikett, istKuerzelEtikett } from './tabelle.ts';
 
@@ -73,7 +76,7 @@ const AUSLOESER: [string, Ausloeser][] = [
   ['patient(?:in|en)?', A('PATIENT', 3)], ['patient/in', A('PATIENT', 3, { etikett: true })], ['pat', A('PATIENT', 3)],
   ['klient(?:in)?|klient/in', A('PATIENT', 3)], ['versicherte[rn]?', A('PATIENT', 3)], ['kontoinhaber(?:in)?', A('PATIENT', 3)],
   ['karteninhaber(?:in)?', A('PATIENT', 3)], ['betr|betrifft', A('PATIENT', 3)], ['bewohner(?:in)?', A('PATIENT', 3)],
-  ['name', A('PATIENT', 3, { nurMitDoppelpunkt: true })], ['patientenname|vorname|nachname|familienname', A('PATIENT', 3, { nurMitDoppelpunkt: true })],
+  ['name', A('PATIENT', 3, { nurMitDoppelpunkt: true })], ['patientenname|vorname|nachname|familienname|geburtsname|mädchenname', A('PATIENT', 3, { nurMitDoppelpunkt: true })],
   ['einweiser(?:in)?|überweiser(?:in)?|behandler(?:in)?', A('ARZT', 3)], ['name, vorname(?: des versicherten)?', A('PATIENT', 3, { etikett: true })],
   // Sonstige Personen
   ['betreuer(?:in)?', A('PERSON', 3)], ['rechtsanwalt|rechtsanwältin|anwalt|anwältin', A('PERSON', 3)],
@@ -92,6 +95,11 @@ const AUSLOESER_RE = new RegExp(
 function bestimmeAusloeser(wort: string): Ausloeser | null {
   for (const [w, a] of AUSLOESER) if (new RegExp(`^(?:${w})$`, 'iu').test(wort)) return a;
   return null;
+}
+
+/** Rollen-, Anrede- oder Etikettwort ("Patient", "Tochter", "Name")? Steht neben Namen, ist selbst keiner. */
+export function istRollenwort(wort: string): boolean {
+  return bestimmeAusloeser(wort) !== null || istEtikett(wort);
 }
 
 const TITEL_RE = /^(?:cand\.\s?(?:med|pharm|psych|dent)\.|med\.\s?(?=\p{Lu})|Prof\.|Dr\.|PD|Priv\.-Doz\.|Dipl\.-[\p{L}]+\.?|med\.|dent\.|phil\.|rer\.\s?nat\.|nat\.|h\.\s?c\.|habil\.|univ\.|MUDr\.|dr\.?|prof\.?|Herrn?|Frau|Fr\.|Hr\.|Kollegin|Kollege|Schwester|Sr\.)(?=[\s,])/iu;
@@ -138,7 +146,8 @@ function wortTyp(w: string, kleinErlaubt: boolean, allgemeinErlaubt: boolean, gr
   const n = normal(w);
   if (W.funktion.has(n)) return null;
   const imWB = W.vornamen.has(n) || W.nachnamen.has(n);
-  if (/^\p{Lu}{2,}$/u.test(w) && !grossErlaubt && !imWB) return null; // Abkürzung
+  // Abkürzung; ein längeres unbekanntes Wort in Großbuchstaben ("Frau MUSTERFRAU") ist keine
+  if (/^\p{Lu}{2,}$/u.test(w) && !grossErlaubt && !imWB && (w.length < 5 || bekanntesSachwort(w) || (!allgemeinErlaubt && siehtWieSachwortAus(w)))) return null;
   if (istKlein(w)) return kleinErlaubt ? 'name' : null;
   if (!istGross(w)) return null;
   // Eponym oder Produktname als Nachname nur direkt nach einem Vornamen aus der Liste ("Anna Wernicke") oder nach
@@ -353,6 +362,8 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
     if (/^(von|an|cc|bcc)$/i.test(m[1]) && text.lastIndexOf('\n', m.index - 1) + 1 !== m.index) continue;
     // "& Partner", "und Kollegen" ist Teil eines Firmen-/Praxisnamens, keine Person davor oder danach
     if (/^(partner(?:in)?|kolleg(?:e|in))$/i.test(m[1]) && /(?:&|\bund)[ \t]*$/.test(text.slice(Math.max(0, m.index - 5), m.index))) continue;
+    // "Akademie für Pflege, Modul …": Fachgebiet, keine Rolle
+    if (/^(?:pflege|anästhesie|physiotherapie|ergotherapie)$/i.test(m[1]) && /(?:^|\s)für[ \t]+$/.test(text.slice(Math.max(0, m.index - 6), m.index))) continue;
     // "Fr." gefolgt von Datum ist Freitag
     if (/^fr$/i.test(m[1]) && /^\.?\s*\d/.test(text.slice(m.index + 2, m.index + 6))) continue;
     // "Schwester" mit Possessiv davor ist eine Angehörige
@@ -410,6 +421,65 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
   return aus;
 }
 
+/** Anfang einer Zeile oder eines Felds, auch nach einer Nummer ("4711882 Brandstätter Ludwig") */
+const FELD_DAVOR = /(?:^|[\n\t|;:]| {2})[ \t]*(?:\d{4,}[ \t,;/]+)?$/;
+/** Ende einer Zeile oder eines Felds */
+const FELD_DANACH = /^(?:[ \t]*(?:$|\r?\n|[,;|/(])|\t| {2})/;
+/** Angaben eines Etiketts oder Armbands direkt nach dem Namen: Geburtsdatum, Geschlecht, Nummer */
+const ETIKETT_DANACH = /^[ \t]*(?:[,;/|(][ \t]*)?(?:geb(?:\.|oren)?(?!\p{L})|\*|[mwd](?![\p{L}\p{N}])|männlich|weiblich|\d{4,}|\d{1,2}\.[ ]?\d{1,2}\.|(?:Pat|Fall|Nr|Stat|Zi)(?!\p{L})|ID(?!\p{L}))/iu;
+
+/** Steht [start, ende) wie auf einem Etikett: allein im Feld ("feld") oder mit Geburtsdatum/Nummer dahinter ("etikett")? */
+function feldlage(text: string, start: number, ende: number): 'etikett' | 'feld' | null {
+  if (!FELD_DAVOR.test(text.slice(Math.max(0, start - 24), start))) return null;
+  const danach = text.slice(ende, ende + 24);
+  return ETIKETT_DANACH.test(danach) ? 'etikett' : FELD_DANACH.test(danach) ? 'feld' : null;
+}
+
+/** Wort, das außer als Name nicht gebräuchlich ist */
+function ungewoehnlich(n: string): boolean {
+  return ![W.haeufig, W.allgemein, W.funktion, W.englisch, W.fachwoerter, W.medizin, W.abk, W.labor, W.arzneimittel, W.produkte, W.orte, W.gemeinden, W.gemeindenMehrdeutig].some((l) => l.has(n));
+}
+
+/**
+ * Nachname vor einem Vornamen ("Brandstätter Ludwig 4711882", "Brandstätter, Ludwig"): das großgeschriebene Wort direkt
+ * davor, wenn es kein bekanntes Sachwort ist. Auf einem Etikett (Zeilenanfang, Geburtsdatum oder Nummer dahinter)
+ * zählen auch Namen, die zugleich gewöhnliche Wörter oder Orte sind; im Fließtext nicht.
+ */
+function nachnameDavor(text: string, toks: Token[], i: number, ende: number): { start: number; name: Token } | null {
+  const v = toks[i - 1];
+  if (!v || !istGross(v.text) || v.text.length < 2 || /[\p{N}_.@]/u.test(text[v.start - 1] ?? '')) return null;
+  const luecke = text.slice(v.ende, toks[i].start);
+  const komma = /^, ?$/.test(luecke);
+  if (luecke !== ' ' && !komma) return null;
+  const n = normal(v.text);
+  const teile = v.text.split('-');
+  const liste = W.nachnamen.has(n) || (teile.some((x) => W.nachnamen.has(normal(x))) && !teile.some((x) => bekanntesSachwort(x)));
+  if (!liste && (bestimmeAusloeser(v.text) || istEtikett(v.text) || istKuerzel(v.text))) return null;
+  if (KLASSIFIKATION.test(v.text) || /^(?:Herrn?|Frau|Familie|Pat|Dr|Prof)$/i.test(v.text)) return null;
+  // Namenspartikel davor gehören dazu ("von der Heide Ludwig")
+  let start = v.start;
+  for (let k = i - 2; k >= 0 && istPartikel(toks[k].text) && text.slice(toks[k].ende, start) === ' '; k--) start = toks[k].start;
+  const lage = feldlage(text, start, ende) ?? feldlage(text, v.start, ende);
+  const vorname = normal(toks[i].text);
+  const nurMitListe = W.vornamenMehrdeutig.has(vorname);
+  const vornameKlar = !nurMitListe || (vorname.length >= 4 && ungewoehnlich(vorname));
+  if (!vornameKlar && !(lage === 'etikett' || (lage === 'feld' && liste))) return null;
+  if (komma && !lage && !NACH_VORNAME.test(text.slice(ende, ende + 5))) return null;
+  const treffer = { start, name: v };
+  if (lage === 'etikett' && liste) return treffer;
+  if (bekanntesSachwort(v.text)) return null;
+  if (lage === 'etikett') return treffer;
+  if (W.orte.has(n) || W.gemeinden.has(n) || W.gemeindenMehrdeutig.has(n)) return liste && lage ? treffer : null;
+  if (liste) {
+    const wort = W.nachnamenMehrdeutig.has(n) || W.allgemein.has(n) || W.haeufig.has(n);
+    return wort && !lage ? null : treffer;
+  }
+  if (siehtWieSachwortAus(v.text) || (W.englisch.has(n) && !W.namensbremse.has(n))) return null;
+  return ARTIKEL_DAVOR.test(text.slice(Math.max(0, start - 14), start)) ? null : treffer;
+}
+/** Nach "Nachname, Vorname" im Fließtext: Satzzeichen, Klammer, Zeilen- oder Feldende */
+const NACH_VORNAME = /^(?:[ \t]*(?:[,*(\n]|geb|$)|\t| {2})/;
+
 function ueberWoerterbuch(text: string, toks: Token[], kleinText: boolean): Erwaehnung[] {
   const aus: Erwaehnung[] = [];
   for (let i = 0; i < toks.length; i++) {
@@ -421,7 +491,10 @@ function ueberWoerterbuch(text: string, toks: Token[], kleinText: boolean): Erwa
       !W.vornamenMehrdeutig.has(n);
     const mehrdeutig = W.vornamenMehrdeutig.has(n);
     if (!istVorname && !mehrdeutig) continue;
-    if (/^\p{Lu}{2,}$/u.test(t.text) || /[\p{N}_]/u.test(text[t.start - 1] ?? '') || /[\p{N}_]/u.test(text[t.ende] ?? '')) continue;
+    // Vorname in Großbuchstaben: nur zusammen mit einem Nachnamen, und nicht als gewöhnliches Wort ("MARK", "WILL")
+    const nurGross = /^\p{Lu}[\p{Lu}-]+$/u.test(t.text);
+    if (nurGross && (W.abk.has(n) || W.haeufig.has(n) || istKeinName(t.text) || (mehrdeutig && W.englisch.has(n)))) continue;
+    if (/[\p{N}_]/u.test(text[t.start - 1] ?? '') || /[\p{N}_]/u.test(text[t.ende] ?? '')) continue;
     const klein = istKlein(t.text);
     if (klein && (istKeinName(t.text) || t.text.length < 3)) continue;
     // Typ-/Klassifikationsangabe mit Eigennamen ("Typ Herbert B2", "Klassifikation nach Herbert", "Herbert Typ C1")
@@ -439,6 +512,8 @@ function ueberWoerterbuch(text: string, toks: Token[], kleinText: boolean): Erwa
       if (/\p{N}/u.test(text[toks[j].ende] ?? '') || KLASSIFIKATION.test(w)) break;
       const okNach = W.nachnamen.has(nw) || (!klein && istGross(w) && !istKeinName(w) && !W.eponyme.has(nw));
       if (!okNach) break;
+      // Zwischen Großbuchstaben nur, was kein bekanntes Sachwort und keine Abkürzung ist; allein im Feld wie sonst auch
+      if (nurGross && !W.nachnamen.has(nw) && !W.vornamen.has(nw) && (!/^\p{Lu}[\p{Lu}'’-]+$/u.test(w) || (!feldlage(text, t.start, toks[j].ende) && (istKuerzel(w) || siehtWieSachwortAus(w) || bekanntesSachwort(w) || W.orte.has(nw) || W.gemeinden.has(nw))))) break;
       if (w.includes('-') && w.split('-').some((x) => W.medizin.has(normal(x)) || /^(syndrom|krankheit|zeichen|test|typ|str|straße|strasse|weg|platz|allee)$/i.test(x))) break;
       namen.push(toks[j]);
       j++;
@@ -447,19 +522,35 @@ function ueberWoerterbuch(text: string, toks: Token[], kleinText: boolean): Erwa
     // "Nachname, Vorname" rückwärts: "Yilmaz, Ayşe"
     let start = t.start;
     let komma = false;
-    if (namen.length === 1 && i > 0) {
+    let davor: Token | null = null;
+    const letzter = namen[namen.length - 1];
+    // Folgt kein Nachname (oder nur weitere Vornamen), kann er davor stehen
+    if (!klein && i > 0 && (namen.length === 1 || namen.every((x) => W.vornamen.has(normal(x.text))))) {
+      const nd = nachnameDavor(text, toks, i, letzter.ende);
+      if (nd && (namen.length === 1 || !W.nachnamen.has(normal(letzter.text)) || feldlage(text, nd.start, letzter.ende) === 'etikett')) {
+        start = nd.start;
+        davor = nd.name;
+        komma = true;
+      }
+    }
+    if (namen.length === 1 && i > 0 && !komma && !nurGross) {
       const v = toks[i - 1];
       const luecke = text.slice(v.ende, t.start);
-      if (luecke === ', ' && istGross(v.text) && !istKeinName(v.text) && !W.orte.has(normal(v.text)) && /^(?:[ \t]*(?:[,*(\n]|geb|$)|\t| {2})/u.test(text.slice(t.ende, t.ende + 5))) {
+      if (luecke === ', ' && istGross(v.text) && !istKeinName(v.text) && !W.orte.has(normal(v.text)) && NACH_VORNAME.test(text.slice(t.ende, t.ende + 5))) {
         start = v.start;
         komma = true;
       }
     }
-    if (mehrdeutig && namen.length === 1 && !komma) continue;
+    if ((mehrdeutig || nurGross) && namen.length === 1 && !komma) {
+      // Auf einem Etikett neben einem Sachwort, das der Nachname sein kann ("BEHNKE LUDWIG 4711882"): wenigstens der Vorname
+      const v = toks[i - 1];
+      const etikett = v && text.slice(v.ende, t.start) === ' ' && istGross(v.text) && n.length >= 4 && ungewoehnlich(n) && feldlage(text, v.start, t.ende) === 'etikett';
+      if (!etikett) continue;
+    }
     // Kleingeschriebener Vorname allein nur in durchgehend klein geschriebenen Texten
     if (klein && namen.length === 1 && !(kleinText && t.text.length >= 3 && !mehrdeutig)) continue;
     const ende = namen[namen.length - 1].ende;
-    const woerter = komma ? [toks[i - 1].text, ...namen.map((x) => x.text)] : namen.map((x) => x.text);
+    const woerter = komma ? [(davor ?? toks[i - 1]).text, ...namen.map((x) => x.text)] : namen.map((x) => x.text);
     const z = zerlege(woerter, komma);
     aus.push({
       start,
@@ -467,12 +558,57 @@ function ueberWoerterbuch(text: string, toks: Token[], kleinText: boolean): Erwa
       ...z,
       ausloeser: A('PERSON', 0),
       regel: 'name-woerterbuch',
-      grund: namen.length > 1 ? 'Vorname aus Wörterbuch mit folgendem Nachnamen' : 'Vorname aus Wörterbuch',
+      grund: komma ? 'Vorname aus Wörterbuch mit Nachname davor' : namen.length > 1 ? 'Vorname aus Wörterbuch mit folgendem Nachnamen' : 'Vorname aus Wörterbuch',
       prio: 45,
     });
     i = j - 1;
   }
   return aus;
+}
+
+/**
+ * Name über zwei Zeilen am Dokumentanfang (Lebenslauf: Vorname in Zeile 1, Nachname in Zeile 2). Nur wenn ein Teil in einer
+ * Namensliste steht oder der ganze Name an anderer Stelle vorkommt; Überschriften und Orte zählen nicht.
+ */
+function ueberZweiZeilen(text: string): Erwaehnung[] {
+  const zeilen: { text: string; start: number }[] = [];
+  let pos = 0;
+  for (const z of text.split('\n')) {
+    const t = z.trim();
+    if (t) zeilen.push({ text: t, start: pos + z.indexOf(t) });
+    pos += z.length + 1;
+    if (zeilen.length >= 6) break;
+  }
+  const wort = /^\p{Lu}[\p{L}\p{M}]+(?:['’-]\p{L}[\p{L}\p{M}]*)*$/u;
+  const moeglich = (w: string) => {
+    const n = normal(w);
+    if (W.nachnamen.has(n) || W.vornamen.has(n)) return !istKeinName(w) || W.nachnamen.has(n);
+    return w.length >= 3 && !istKuerzel(w) && !bekanntesSachwort(w) && !siehtWieSachwortAus(w) && !bestimmeAusloeser(w) && !istEtikett(w) && !W.orte.has(n) && !W.gemeinden.has(n);
+  };
+  const gewoehnlich = (n: string) => W.haeufig.has(n) || W.allgemein.has(n);
+  const emails = namenAusEmails(text);
+  for (let i = 0; i + 1 < zeilen.length; i++) {
+    const [a, b] = [zeilen[i], zeilen[i + 1]];
+    const vn = a.text.split(' ');
+    if (vn.length > 2 || !vn.every((x) => wort.test(x) && moeglich(x)) || !wort.test(b.text) || !moeglich(b.text)) continue;
+    if (/\n[^\n]*\n[^\n]*\n/.test(text.slice(a.start + a.text.length, b.start))) continue; // höchstens eine Leerzeile dazwischen
+    const nv = vn.map(normal), nn = normal(b.text);
+    const inListe = (nv.some((x) => W.vornamen.has(x) && !gewoehnlich(x)) || (W.nachnamen.has(nn) && !gewoehnlich(nn)));
+    const flach = normal(text.slice(b.start + b.text.length)).replace(/[ \t]+/g, ' ');
+    const anderswo =
+      new RegExp(`(?<![\\p{L}])(?:${nv[0]}[^\\n]{0,20} ${nn}|${nn},? ${nv[0]})(?![\\p{L}])`, 'u').test(flach) ||
+      emails.some((e) => e.nachname && normal(e.nachname) === nn && e.vornamen.some((x) => nv.includes(normal(x))));
+    if (!inListe && !anderswo) continue;
+    const gemeinsam = { vornamen: vn, nachname: b.text, ausloeser: A('PERSON', 0), regel: 'name-zwei-zeilen', grund: 'Name über zwei Zeilen am Dokumentanfang', prio: 46 };
+    return [{ ...gemeinsam, start: a.start, ende: a.start + a.text.length }, { ...gemeinsam, start: b.start, ende: b.start + b.text.length }];
+  }
+  return [];
+}
+
+/** Namen aus E-Mail-Adressen: nur zum Verfolgen im übrigen Text, die Adresse selbst ist ein eigener Fund */
+const NUR_VERFOLGEN = 'name-email';
+function ueberEmails(text: string): Erwaehnung[] {
+  return namenAusEmails(text).map((e) => ({ ...e, ausloeser: A('PERSON', 0), regel: NUR_VERFOLGEN, grund: 'Name in einer E-Mail-Adresse', prio: 0 }));
 }
 
 /** Personenwerte aus Tabellenzeilen ("Patientin<TAB>Lena Krämer", Spalte "Operateur"): als Erwähnung, damit Verfolgung und gleicher Platzhalter greifen. */
@@ -601,7 +737,7 @@ export function gleicherName(a: string, b: string): boolean {
 function baueEntitaeten(erw: Erwaehnung[]): Map<Erwaehnung, Entitaet> {
   const liste: Entitaet[] = [];
   const zuordnung = new Map<Erwaehnung, Entitaet>();
-  const sortiert = [...erw].sort((a, b) => (b.vornamen.length && b.nachname ? 1 : 0) - (a.vornamen.length && a.nachname ? 1 : 0) || a.start - b.start);
+  const sortiert = [...erw].sort((a, b) => Number(a.regel === NUR_VERFOLGEN) - Number(b.regel === NUR_VERFOLGEN) || (b.vornamen.length && b.nachname ? 1 : 0) - (a.vornamen.length && a.nachname ? 1 : 0) || a.start - b.start);
   for (const e of sortiert) {
     if (e.kuerzel) continue; // Kürzel werden nach allen Namen zugeordnet (s. u.)
     let ziel: Entitaet | undefined;
@@ -731,6 +867,15 @@ function verfolge(text: string, toks: Token[], entitaeten: Entitaet[]): { e: Ent
       }
     }
   }
+  // Vor- und Nachname derselben Person nebeneinander sind eine Stelle ("Merlind Osterkamp", "Osterkamp, Merlind")
+  for (const e of entitaeten) {
+    const eigene = aus.filter((x) => x.e === e).sort((a, b) => a.start - b.start);
+    const teil = (x: { start: number; ende: number }) => (e.nachname && normal(text.slice(x.start, x.ende)) === normal(e.nachname) ? 'n' : 'v');
+    for (let i = 1; i < eigene.length; i++) {
+      const [a, b] = [eigene[i - 1], eigene[i]];
+      if (/^,? $/.test(text.slice(a.ende, b.start)) && teil(a) !== teil(b)) aus.push({ e, start: a.start, ende: b.ende, grund: `gleicher Name: „${text.slice(a.start, b.ende)}“` });
+    }
+  }
   return aus;
 }
 
@@ -751,6 +896,8 @@ export function findeNamen(text: string, kleinschreibText: boolean): Kandidat[] 
     ...ueberDienstkuerzel(text),
     ...ueberHandzeichen(text),
     ...ueberTabelle(text),
+    ...ueberZweiZeilen(text),
+    ...ueberEmails(text),
   ];
   const wendungen = inWendungen(text, alle);
   const erw = alle.filter((e) => !wendungen.has(e) && !istEnglischeBezeichnung(text, e, alle));
@@ -759,12 +906,22 @@ export function findeNamen(text: string, kleinschreibText: boolean): Kandidat[] 
   const entitaeten = [...new Set(zuordnung.values())];
   const aus: Kandidat[] = [];
   for (const [e, ent] of zuordnung) {
+    if (e.regel === NUR_VERFOLGEN) continue;
     aus.push({
       typ: ent.typ, start: e.start, ende: e.ende, regel: e.regel, begruendung: e.grund, prio: e.prio,
       // Kürzel aus einer Kürzel-Spalte oder in Klammern hinter dem Namen: Kontext eindeutig, auch wenn das Kürzel
       // zugleich eine Abkürzung ist ("LH")
       entitaet: `person:${ent.id}`, wortbasiert: !e.kuerzel,
     });
+  }
+  // Etikett, Armband: Nummer direkt nach dem Namen am Zeilen- oder Feldanfang ("Brandstätter Ludwig 4711882"),
+  // auch mit dem Geburtsdatum dazwischen
+  for (const e of zuordnung.keys()) {
+    if (e.regel === NUR_VERFOLGEN || e.kuerzel || !e.nachname || !FELD_DAVOR.test(text.slice(Math.max(0, e.start - 24), e.start))) continue;
+    const m = /^[ \t]*[,;/|]?[ \t]*(?:(?:\*|geb\.)?[ \t]*\d{1,2}\.\d{1,2}\.\d{2,4}[ \t]*(?:[mwd]\b)?[ \t]*[,;/|]?[ \t]*)?(\d{6,12})(?=[ \t]*(?:$|\r?\n|[,;/|]|\*|geb))/.exec(text.slice(e.ende, e.ende + 56));
+    if (!m) continue;
+    const ende = e.ende + m[0].length;
+    aus.push({ typ: 'PATIENTENNUMMER', start: ende - m[1].length, ende, regel: 'nummer-nach-name', begruendung: 'Nummer nach dem Namen (Etikett, Armband)', prio: 30 });
   }
   for (const v of verfolge(text, toks, entitaeten)) {
     aus.push({

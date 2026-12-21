@@ -1,5 +1,6 @@
 // Adressen, PLZ, Orte, Einrichtungen, Station und Zimmer.
 import { normal } from '../woerterbuecher/hilfen.ts';
+import { findeBildung } from './bildung.ts';
 import {
   GEMEINDE_INDEX,
   MEHRDEUTIGE_ORTE,
@@ -33,7 +34,7 @@ function add(aus: Kandidat[], typ: Kandidat['typ'], start: number, ende: number,
 
 function adressen(text: string, aus: Kandidat[]) {
   // A) Kompositum mit Endung: "Lindenhofstraße 7", "Friedrich-Ebert-Str. 112", "hauptstr 17"
-  const a = new RegExp(`(?<![\\p{L}\\p{N}])([\\p{L}][\\p{L}.-]*?${SUFFIX})\\s?(${HAUSNR})(?![\\p{L}\\p{N}]|[.,]\\d)`, 'giu');
+  const a = new RegExp(`(?<![\\p{L}\\p{N}])([\\p{L}][\\p{L}.-]*?${SUFFIX})[ \\u00a0]?(${HAUSNR})(?![\\p{L}\\p{N}]|[.,]\\d)`, 'giu');
   for (const m of text.matchAll(a)) {
     const wort = m[1];
     if (KEINE_STRASSE.has(normal(wort.replace(/\.$/, '')))) continue;
@@ -312,6 +313,7 @@ export function findeOrte(text: string, ziffern: Schutz[] = []): Kandidat[] {
   orteSonst(text, aus, orte);
   verfolgeOrte(text, aus, orte);
   einrichtungen(text, aus);
+  aus.push(...findeBildung(text));
   stationZimmer(text, aus);
   return aus;
 }

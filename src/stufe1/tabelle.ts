@@ -29,7 +29,7 @@ export function istKuerzelEtikett(e: string): boolean {
 
 /** Reihenfolge egal: Längere Bezeichnungen werden zuerst probiert. */
 const ETIKETTEN: Etikett[] = [
-  E('patient(?:in)?|patient/in|patientenname|name|vorname|nachname|name, vorname|nachname, vorname|vor- und nachname|familienname|versicherte[rn]?|name des versicherten|name, vorname des versicherten', 'PATIENT'),
+  E('patient(?:in)?|patient/in|patientenname|name|vorname|nachname|name, vorname|nachname, vorname|vor- und nachname|familienname|geburtsname|mädchenname|versicherte[rn]?|name des versicherten|name, vorname des versicherten', 'PATIENT'),
   E('geburtsdatum|geb\\.?-?datum|geboren(?: am)?|geb\\.(?: am)?|geburtstag', 'GEBURTSDATUM'),
   E('krankenkasse|krankenversicherung|kasse|versicherung|kostenträger|krankenkasse bzw\\. kostenträger|versicherungsträger', 'KRANKENKASSE'),
   E('(?:behandelnde[rn]?|einweisende[rn]?|überweisende[rn]?|zuständige[rn]?) (?:arzt|ärztin)|arzt|ärztin|hausarzt|hausärztin|einweiser(?:in)?|zuweiser(?:in)?|überweiser(?:in)?|oberarzt|oberärztin|stationsarzt|stationsärztin|facharzt|fachärztin|behandler(?:in)?|operateur(?:in)?|unterschrift arzt|anästhesie|anästhesist(?:in)?|narkose|assistenz|1\\. assistenz|chirurg(?:in)?', 'ARZT'),
@@ -45,7 +45,7 @@ const ETIKETTEN: Etikett[] = [
   E('versichertennummer|versicherten-?nr\\.?|vers\\.-?nr\\.?|krankenversichertennummer|kvnr|versicherten-id', 'KVNR'),
   E('auftragsnummer|auftrags-?nr\\.?|auftrag|order-?nr\\.?|einsendenummer|labornummer', 'AUFTRAGSNUMMER'),
   E('adresse|anschrift|wohnanschrift|straße|strasse|straße, hausnummer|straße und hausnummer', 'ADRESSE'),
-  E('wohnort|ort|geburtsort|plz, ort|plz/ort|plz und ort', 'ORT'),
+  E('wohnort|ort|geburtsort|geburtsland|plz, ort|plz/ort|plz und ort', 'ORT'),
   E('plz|postleitzahl', 'PLZ'),
   E('telefon|tel\\.?|telefonnummer|rufnummer|mobil|mobilnummer|handy|fax|kontakt telefon', 'TELEFON'),
   E('e-?mail|e-?mail-adresse|mail', 'EMAIL'),
@@ -99,7 +99,7 @@ function felder(zeile: string, offset: number): { text: string; start: number }[
 }
 
 /** Spaltenköpfe ohne Personenbezug (für das Erkennen von Kopfzeilen). */
-const SPALTENKOPF = /^(?:zeit|uhrzeit|beginn|ende|saal|raum|nr\.?|lfd\.? nr\.?|pos\.?|eingriff|op|prozedur|diagnose|diagnosen|befund|bemerkung|bemerkungen|hinweis|hinweise|leistung|ziffer|goä|ebm|betrag|menge|anzahl|faktor|medikament|wirkstoff|dosis|dosierung|einheit|wert|referenz|norm|status|priorität|art|typ|dauer|lagerung|seite|material|verfahren|untersuchung|frage|fragestellung|ergebnis|kommentar|bett\/zimmer|maßnahme|massnahme|maßnahmen|pflegemaßnahme|gabe|verabreichung|durchführung|kontrolle|verband|tag|schicht|dienst)$/iu;
+const SPALTENKOPF = /^(?:zeit|uhrzeit|beginn|ende|saal|raum|nr\.?|nummer|id|geschlecht|m\/w(?:\/d)?|alter|lfd\.? nr\.?|pos\.?|eingriff|op|prozedur|diagnose|diagnosen|befund|bemerkung|bemerkungen|hinweis|hinweise|leistung|ziffer|goä|ebm|betrag|menge|anzahl|faktor|medikament|wirkstoff|dosis|dosierung|einheit|wert|referenz|norm|status|priorität|art|typ|dauer|lagerung|seite|material|verfahren|untersuchung|frage|fragestellung|ergebnis|kommentar|bett\/zimmer|maßnahme|massnahme|maßnahmen|pflegemaßnahme|gabe|verabreichung|durchführung|kontrolle|verband|tag|schicht|dienst)$/iu;
 
 /** Kopfzeile einer Spaltentabelle: nur Bezeichnungen, mindestens zwei davon Etiketten mit Personenbezug. */
 function istKopfzeile(f: { text: string }[]): boolean {

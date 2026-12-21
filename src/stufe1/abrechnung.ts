@@ -100,7 +100,8 @@ function ausTabellen(text: string, add: (start: number, ende: number) => void): 
     }
     const z = felder(zeile);
     if (z.felder.length >= 2 && !/\d/.test(zeile)) {
-      const texte = z.felder.map((f) => f.text.replace(/:$/, ''));
+      // Zeichenreste vor dem Wort stammen vom Tabellenrand eingelesener Bilder ("°GOP", "_GOÄ")
+      const texte = z.felder.map((f) => f.text.replace(/^[^\p{L}\p{N}]+/u, '').replace(/:$/, ''));
       let nr = texte.findIndex((t) => KOPF_STARK.test(t));
       if (nr < 0 && texte.some((t) => RECHNUNGSKOPF.test(t)) && !texte.some((t) => PERSONENKOPF.test(t))) nr = texte.findIndex((t) => KOPF_SCHWACH.test(t));
       if (nr >= 0) {

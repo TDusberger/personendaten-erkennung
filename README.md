@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.1.0
+npm install github:TDusberger/personendaten-erkennung#v1.2.0
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -27,19 +27,39 @@ const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // sy
 ```
 
 - `start` und `ende` sind JavaScript-String-Indizes (UTF-16), `ende` exklusiv: `text.slice(f.start, f.ende) === f.text`.
+- Das gilt auch bei gesperrter Schrift: Ein Fund auf „H e n r i k e“ reicht von „H“ bis „e“. Wer den zusammengezogenen Text
+  selbst braucht, bekommt ihn mit `zusammenziehen(text)` → `{ text, zuOriginal(index), bereich(start, ende) }`.
 - Gleiche `entitaet` = dieselbe Person oder Angabe.
 - `schutzbereiche(text)` nennt Stellen, die keine Personendaten sind (Eponyme, Wirkstoffe, Abrechnungsziffern …), mit Grund.
 - **Vor `ladeWoerterbuecher()` bricht jede Erkennung mit einem Fehler ab** – sie läuft nie still mit weniger Wörtern.
+- Schlägt `ladeWoerterbuecher()` fehl (Netz), lädt der nächste Aufruf neu.
 - `{ eigeneEinrichtungen: ['Universitätsklinikum Musterstadt'] }` als zweiter Parameter lässt eigene Einrichtungen stehen.
 
 | Einstieg | Inhalt |
 |---|---|
-| `personendaten-erkennung` | `ladeWoerterbuecher`, `erkenneStufe1`, `erkenneStufe1Detail`, `schutzbereiche`, `ERSETZ_TYPEN`, Typen `Fund`, `ErsetzTyp` … |
+| `personendaten-erkennung` | `ladeWoerterbuecher`, `erkenneStufe1`, `erkenneStufe1Detail`, `schutzbereiche`, `zusammenziehen`, `ERSETZ_TYPEN`, Typen `Fund`, `ErsetzTyp` … |
 | `personendaten-erkennung/bausteine` | Wortlisten, Datums- und Prüfsummenfunktionen, einzelne Regeln; weniger stabil, Version fest einbinden |
 | `personendaten-erkennung/ersatzdaten` | Gemeinden mit PLZ und Einwohnerzahl, Geschlecht von Vornamen (für erfundene Ersatzwerte; groß, mit `import()` laden) |
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.2.0**
+
+- **Neuer Typ `PERSONENMERKMAL`** (Familienstand, Staatsangehörigkeit): nur als Feld in Lebenslauf, Personalbogen oder
+  Stammdaten; in Anamnese und Fließtext bleiben die Angaben stehen. Wer alle Typen aufzählt (`Record<ErsetzTyp, …>`), muss
+  ihn ergänzen.
+- Ein großgeschriebenes Wort direkt neben einem Vornamen gehört zur Person („Brandstätter Ludwig 4711882“), auch in
+  Großbuchstaben. Bekannte Sachwörter bleiben stehen; `bekanntesSachwort` aus `/bausteine` hilft beim Markieren.
+- Nummer mit 6 bis 12 Ziffern nach einem Namen auf einem Etikett, auch hinter dem Geburtsdatum: `PATIENTENNUMMER`.
+- Namen aus E-Mail-Adressen („henrike.musterfrau@…“) gelten im ganzen Text; „info@“ und „praxis.mueller@“ nicht.
+- Gesperrte Schrift („H e n r i k e“) und Namen über zwei Zeilen am Dokumentanfang. Neuer Export `zusammenziehen`.
+- Schulen, Hochschulen und Institute mit Eigennamen als `EINRICHTUNG`; „Institut für Pathologie“ und „Rückenschule“ bleiben.
+  Zusätze wie „& Partner GmbH“, „MVZ“ oder „Praxisgemeinschaft“ gehören zum Namen.
+- Geburtsort, Geburtsname und Geburtsland als Feld.
+- `ladeWoerterbuecher()` lässt sich nach einem Ladefehler erneut aufrufen.
+- Behoben: Ort und Jahreszahl in zwei Zeilen („Heidelberg“, „2008“) galten als Adresse; Abrechnungsziffern unter einem
+  verlesenen Spaltenkopf („°GOP“) wurden ersetzt.
 
 **1.1.0**
 
