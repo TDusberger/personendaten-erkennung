@@ -1,0 +1,20 @@
+// Öffentliche Schnittstelle: Wörterbücher laden, Text → Funde.
+//
+//   await ladeWoerterbuecher();          // einmal; lädt die großen Wortlisten nach
+//   const funde = erkenneStufe1(text);   // synchron
+//
+// Vor dem Laden bricht jede Erkennung mit einem Fehler ab.
+export {
+  eigeneBereiche,
+  erkenneStufe1,
+  erkenneStufe1Detail,
+  istErhaltText,
+  ladeWoerterbuecher,
+  schutzbereiche,
+  WENDUNG,
+  woerterbuecherGeladen,
+  type Schutz,
+  type Stufe1Ergebnis,
+  type Stufe1Optionen,
+} from './stufe1/index.ts';
+export { ERSETZ_TYPEN, type ErsetzTyp, type Fund } from './typen.ts';

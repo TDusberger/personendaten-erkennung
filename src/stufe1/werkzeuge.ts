@@ -1,0 +1,348 @@
+// Gemeinsame Hilfen für die Regeln der Stufe 1.
+import type { ErsetzTyp } from '../typen.ts';
+import { menge, normal } from '../woerterbuecher/hilfen.ts';
+import { VORNAMEN, MEHRDEUTIGE_VORNAMEN } from '../woerterbuecher/vornamen.ts';
+import { NACHNAMEN, MEHRDEUTIGE_NACHNAMEN } from '../woerterbuecher/nachnamen.ts';
+import { FUNKTIONSWOERTER, ALLGEMEINE_WOERTER } from '../woerterbuecher/allgemein.ts';
+import {
+  ABKUERZUNGEN,
+  DIAGNOSE_BEGRIFFE,
+  EPONYME,
+  LABORPARAMETER,
+  MEDIZINISCHE_WOERTER,
+  WIRKSTOFFE,
+} from '../woerterbuecher/erhalt.ts';
+import { EINRICHTUNGS_WOERTER, FACH_WOERTER } from '../woerterbuecher/einrichtungen.ts';
+import { BERUFE } from '../woerterbuecher/berufe.ts';
+import { EPONYME_ERWEITERT, PRODUKTE } from '../woerterbuecher/eponyme-produkte.ts';
+import { ORTE } from '../woerterbuecher/orte.ts';
+import { GEMEINDEN, GEMEINDEN_MEHRDEUTIG } from '../woerterbuecher/gemeinden.ts';
+import { VORNAMEN_BERLIN, VORNAMEN_BERLIN_MEHRDEUTIG } from '../woerterbuecher/vornamen-berlin.ts';
+
+export { normal };
+
+/** Ein Kandidat vor der Auflösung von Überschneidungen. */
+export interface Kandidat {
+  typ: ErsetzTyp;
+  start: number;
+  ende: number;
+  regel: string;
+  begruendung: string;
+  /** Höher gewinnt bei Überschneidung. */
+  prio: number;
+  /** Schlüssel der Entität (gleiche Entität → gleicher Platzhalter). */
+  entitaet?: string;
+  /** Wortbasierte Kandidaten werden von Erhalt-Stellen (Eponyme, Wirkstoffe …) verdrängt. */
+  wortbasiert?: boolean;
+}
+
+/** Bereich, der nie ersetzt werden darf (Eponym-Phrase, Wirkstoff, Laborparameter …). */
+export interface Schutz {
+  start: number;
+  ende: number;
+  grund: string;
+}
+
+/** Wird erst mit ladeWoerterbuecher() gefüllt */
+const nachgeladen = {
+  haeufig: new Set<string>(),
+  fachwoerter: new Set<string>(),
+  eponymeKatalog: new Set<string>(),
+  englisch: new Set<string>(),
+  namensbremse: new Set<string>(),
+};
+let laden: Promise<void> | null = null;
+let bereit = false;
+
+/** Bricht ab, solange die Wörterbücher fehlen: nie still schlechter erkennen. */
+export function pruefeGeladen(): void {
+  if (!bereit) throw new Error('personendaten-erkennung: Wörterbücher noch nicht geladen – zuerst „await ladeWoerterbuecher()“.');
+}
+function geladen(liste: Set<string>): Set<string> {
+  pruefeGeladen();
+  return liste;
+}
+
+/** Wortlisten (normalisiert, siehe normal()). Die nachgeladenen brechen vor ladeWoerterbuecher() mit einem Fehler ab. */
+export const W = {
+  vornamen: menge(VORNAMEN, VORNAMEN_BERLIN, VORNAMEN_BERLIN_MEHRDEUTIG),
+  // Vornamen aus der Berliner Statistik nie allein, nur mit folgendem Nachnamen oder Auslöser
+  vornamenMehrdeutig: menge(MEHRDEUTIGE_VORNAMEN, VORNAMEN_BERLIN, VORNAMEN_BERLIN_MEHRDEUTIG),
+  nachnamen: menge(NACHNAMEN),
+  nachnamenMehrdeutig: menge(MEHRDEUTIGE_NACHNAMEN),
+  funktion: menge(FUNKTIONSWOERTER),
+  allgemein: menge(ALLGEMEINE_WOERTER),
+  eponyme: menge(EPONYME, EPONYME_ERWEITERT),
+  /** Produkt- und Gerätenamen (Implantate, Netze, Präparate …) */
+  produkte: menge(PRODUKTE),
+  wirkstoffe: menge(WIRKSTOFFE),
+  labor: menge(LABORPARAMETER),
+  abk: menge(ABKUERZUNGEN),
+  medizin: menge(MEDIZINISCHE_WOERTER),
+  einrichtung: menge(EINRICHTUNGS_WOERTER),
+  fach: menge(FACH_WOERTER),
+  berufe: menge(BERUFE),
+  orte: menge(ORTE),
+  gemeinden: menge(GEMEINDEN),
+  gemeindenMehrdeutig: menge(GEMEINDEN_MEHRDEUTIG),
+  /**
+   * Häufige deutsche Wörter ohne Namen (Häufigkeitsliste, siehe LIZENZEN.md). Wird erst mit
+   * ladeWoerterbuecher() gefüllt (eigene Datei vom selben Ursprung, nachgeladen beim Start der Stufe 1).
+   */
+  get haeufig(): Set<string> {
+    return geladen(nachgeladen.haeufig);
+  },
+  /**
+   * Medizinisches Fachwörterbuch (abgeleitete Einzelwörter aus ICD-10-GM/OPS/Alpha-ID-SE, OpenThesaurus,
+   * EMA; siehe LIZENZEN.md). Nur für die Verdachtsstellen: ein Wort von hier ist ein
+   * Sachwort, solange kein Namenszusammenhang (Anrede, Titel, Namensfeld, Unterschrift) davorsteht.
+   * Wird mit ladeWoerterbuecher() nachgeladen.
+   */
+  get fachwoerter(): Set<string> {
+    return geladen(nachgeladen.fachwoerter);
+  },
+  /**
+   * Personennamen aus Eponym-Zusammenhängen der BfArM-Kataloge (nicht in den Namenslisten). Anders als W.eponyme
+   * nur zusammen mit einem Eponym-Zusammenhang geschützt ("X-Syndrom", "X'sche", "nach X", "X Syndrom"), nie allein –
+   * kurze Katalog-Eponyme sind oft zugleich seltene Familiennamen.
+   */
+  get eponymeKatalog(): Set<string> {
+    return geladen(nachgeladen.eponymeKatalog);
+  },
+  /**
+   * Englische Allgemeinwörter (SCOWL, ohne Namen und Orte; siehe LIZENZEN.md). Für die
+   * gelben Stellen, die Rückübersetzung und – nur zusammen mit namensbremse – die Ausnahme „Patient Safety“ in namen.ts.
+   * Wird mit ladeWoerterbuecher() nachgeladen.
+   */
+  get englisch(): Set<string> {
+    return geladen(nachgeladen.englisch);
+  },
+  /**
+   * Englische Wörter, die laut Wikidata auch Vor- oder Familienname sind. NUR als Bremse: Sie gelten nie
+   * als „nur englisches Wort“. Nicht zur Erkennung von Namen verwenden.
+   */
+  get namensbremse(): Set<string> {
+    return geladen(nachgeladen.namensbremse);
+  },
+  diagnosen: menge(DIAGNOSE_BEGRIFFE),
+};
+
+/**
+ * Lädt die großen Wortlisten nach (dynamischer Import → eigene Dateien vom selben Ursprung, kein Fremdserver). Einmal
+ * abwarten, bevor erkannt wird; danach ist alles synchron.
+ */
+export function ladeWoerterbuecher(): Promise<void> {
+  laden ??= Promise.all([
+    import('../woerterbuecher/haeufige-woerter.ts'),
+    import('../woerterbuecher/fachwoerter-bfarm-1.ts'),
+    import('../woerterbuecher/fachwoerter-bfarm-2.ts'),
+    import('../woerterbuecher/fachwoerter-ema.ts'),
+    import('../woerterbuecher/fachwoerter-openthesaurus-1.ts'),
+    import('../woerterbuecher/fachwoerter-openthesaurus-2.ts'),
+    import('../woerterbuecher/englisch.ts'),
+    import('../woerterbuecher/namensbremse.ts'),
+  ]).then(([h, b1, b2, ema, t1, t2, en, nb]) => {
+    for (const w of menge(h.HAEUFIGE_WOERTER)) nachgeladen.haeufig.add(w);
+    for (const f of [b1, b2, ema, t1, t2]) vorderdekodiert(f.FACHWOERTER_KODIERT, nachgeladen.fachwoerter);
+    for (const w of b1.EPONYME_KATALOG.split(' ')) if (w) nachgeladen.eponymeKatalog.add(w);
+    vorderdekodiert(en.ENGLISCH_KODIERT, nachgeladen.englisch);
+    vorderdekodiert(nb.NAMENSBREMSE_KODIERT, nachgeladen.namensbremse);
+    bereit = true;
+  });
+  return laden;
+}
+
+/** Entpackt eine vorderkodierte Wortliste (erstes Zeichen = Länge des gemeinsamen Präfixes, 0–9a–z). */
+function vorderdekodiert(kodiert: string, ziel: Set<string>): void {
+  let vor = '';
+  for (const t of kodiert.split(' ')) {
+    if (!t) continue;
+    const w = vor.slice(0, parseInt(t[0], 36)) + t.slice(1);
+    ziel.add(w);
+    vor = w;
+  }
+}
+
+/** Sind die Wörterbücher geladen? */
+export function woerterbuecherGeladen(): boolean {
+  return bereit;
+}
+
+/** Gemeinden nach erstem Wort: für Namen aus mehreren Wörtern ("Bad Dürkheim", "Weiler bei Monzingen"). */
+export const GEMEINDE_INDEX = (() => {
+  const m = new Map<string, { woerter: string[]; mehrdeutig: boolean }[]>();
+  const rein = (liste: string[], mehrdeutig: boolean) => {
+    for (const g of liste) {
+      const woerter = [...g.matchAll(/\p{L}[\p{L}\p{M}]*(?:['’-]\p{L}[\p{L}\p{M}]*)*/gu)].map((x) => normal(x[0]));
+      if (!woerter.length) continue;
+      const l = m.get(woerter[0]) ?? [];
+      l.push({ woerter, mehrdeutig });
+      m.set(woerter[0], l);
+    }
+  };
+  rein(GEMEINDEN, false);
+  rein(GEMEINDEN_MEHRDEUTIG, true);
+  for (const l of m.values()) l.sort((a, b) => b.woerter.length - a.woerter.length);
+  return m;
+})();
+
+/**
+ * Feldgrenzen: Tabulator, zwei oder mehr Leerzeichen, Zeilenumbruch. Kein Fund darf darüber hinausgehen
+ * (Tabellen "Bezeichnung<TAB>Wert", Formulare mit Leerzeichen-Spalten).
+ */
+export const FELDGRENZE = /\t| {2,}|\r?\n/;
+
+/** Kürzt einen Bereich an der ersten Feldgrenze; null, wenn danach kein Buchstabe/keine Ziffer übrig bleibt. */
+export function bisFeldgrenze(text: string, start: number, ende: number): number | null {
+  const m = FELDGRENZE.exec(text.slice(start, ende));
+  if (!m) return ende;
+  let e = start + m.index;
+  while (e > start && /[\s,;:/(-]/.test(text[e - 1])) e--;
+  return /[\p{L}\p{N}]/u.test(text.slice(start, e)) ? e : null;
+}
+
+/** Orte, die zugleich häufige Wörter oder Namen sind: nur mit Kontext. */
+export const MEHRDEUTIGE_ORTE = menge([
+  'Essen', 'Halle', 'Weil', 'Singen', 'Hagen', 'Kiel', 'Marl', 'Hamm', 'Brandenburg', 'Landau', 'Neustadt',
+  'Witten', 'Bergisch', 'Schwäbisch', 'Bad', 'Sankt', 'Weimar', 'Celle', 'Gera', 'Rheine', 'Wesel', 'Unna',
+  'Lingen', 'Herne', 'Moers', 'Hilden', 'Ahlen', 'Menden', 'Bergheim', 'Passau', 'Stolberg', 'Rom', 'Bern',
+  'Posen', 'Danzig', 'Linz', 'Graz', 'Siegen', 'Minden', 'Speyer', 'Worms', 'Trier', 'Ulm', 'Fulda', 'Hameln',
+]);
+
+/** true, wenn das Wort kein Name sein kann (Funktionswort, allgemeines Wort, medizinischer Begriff). */
+export function istKeinName(wort: string): boolean {
+  const n = normal(wort);
+  return (
+    W.funktion.has(n) ||
+    W.allgemein.has(n) ||
+    W.wirkstoffe.has(n) ||
+    W.labor.has(n) ||
+    W.abk.has(n) ||
+    W.medizin.has(n) ||
+    W.fach.has(n) ||
+    W.einrichtung.has(n)
+  );
+}
+
+export function istGross(wort: string): boolean {
+  return /^\p{Lu}/u.test(wort);
+}
+
+export function istKlein(wort: string): boolean {
+  return /^\p{Ll}/u.test(wort);
+}
+
+/** Wortzeichen (Buchstaben/Ziffern)? */
+export function istWortzeichen(c: string | undefined): boolean {
+  return c !== undefined && /[\p{L}\p{N}]/u.test(c);
+}
+
+export interface Token {
+  text: string;
+  start: number;
+  ende: number;
+}
+
+/** Wörter aus Buchstaben (mit Bindestrich und Apostroph innen). */
+export function tokens(text: string): Token[] {
+  const erg: Token[] = [];
+  for (const m of text.matchAll(/\p{L}[\p{L}\p{M}]*(?:['’-]\p{L}[\p{L}\p{M}]*)*/gu)) {
+    erg.push({ text: m[0], start: m.index, ende: m.index + m[0].length });
+  }
+  return erg;
+}
+
+/** Prüft, ob [start, ende) an beiden Seiten an Nicht-Wortzeichen grenzt. */
+export function freiStehend(text: string, start: number, ende: number): boolean {
+  return !istWortzeichen(text[start - 1]) && !istWortzeichen(text[ende]);
+}
+
+/** Levenshtein-Abstand, abgebrochen bei > max. */
+export function abstand(a: string, b: string, max = 1): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  const vorher = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const akt = [i];
+    let zeilenMin = i;
+    for (let j = 1; j <= b.length; j++) {
+      const k = a[i - 1] === b[j - 1] ? 0 : 1;
+      akt[j] = Math.min(vorher[j] + 1, akt[j - 1] + 1, vorher[j - 1] + k);
+      zeilenMin = Math.min(zeilenMin, akt[j]);
+    }
+    if (zeilenMin > max) return max + 1;
+    vorher.splice(0, vorher.length, ...akt);
+  }
+  return vorher[b.length];
+}
+
+/** Anfang der Zeile, in der pos liegt. */
+export function zeilenAnfang(text: string, pos: number): number {
+  return text.lastIndexOf('\n', pos - 1) + 1;
+}
+
+export function zeilenEnde(text: string, pos: number): number {
+  const i = text.indexOf('\n', pos);
+  return i < 0 ? text.length : i;
+}
+
+/** Anteil kleingeschriebener Wörter am Wortanfang einer Zeile/eines Textes (für "alles klein"-Texte). */
+export function istKleinschreibText(text: string): boolean {
+  const t = tokens(text).filter((x) => x.text.length > 2);
+  if (t.length < 20) return false;
+  const klein = t.filter((x) => istKlein(x.text)).length;
+  return klein / t.length >= 0.7;
+}
+
+export function esc(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * Endungen deutscher Hauptwörter, Therapie-, Befund- und Diagnosebegriffe. Familiennamen enden praktisch nie so;
+ * Namen aus den Namenslisten werden vorher ausgenommen.
+ */
+const SACH_ENDUNG = new RegExp(
+  '\\p{L}{3,}(?:' +
+    [
+      'ung', 'ungen', 'ion', 'ionen', 'ie', 'ien', 'heit', 'keit', 'schaft', 'tät', 'ismus', 'anz', 'enz', 'ment', 'nis',
+      'itis', 'ose', 'osen', 'om', 'ome', 'ämie', 'pathie', 'urie', 'algie', 'kultur', 'therapie', 'hygiene', 'infarkt',
+      'karzinom', 'insuffizienz', 'schule', 'training', 'strich', 'medikation', 'plex', 'tomie', 'gramm', 'skopie',
+      'plastik', 'logie', 'syndrom', 'befund', 'diagnostik', 'abusus', 'blutung', 'fraktur', 'ulkus', 'ulcus', 'tumor',
+      'stenose', 'sklerose', 'status', 'anamnese', 'visite', 'beratung', 'kontrolle', 'gabe', 'wechsel', 'probe',
+      'punktion', 'entnahme', 'versorgung', 'mobilisation', 'pflege', 'dienst', 'leiden', 'störung', 'schwäche',
+      'mittel', 'stoff', 'lösung', 'salbe', 'präparat', 'tropfen', 'kapsel', 'kapseln', 'tablette', 'tabletten', 'spray',
+      'gabe', 'serum', 'kontrast', 'zugang', 'katheter', 'sonde', 'verband', 'pflaster',
+    ].join('|') +
+    ')$',
+  'iu',
+);
+
+/** Großbuchstaben-Kürzel wie KHK, COPD, ADHS, pAVK, HWS – keine Namen. */
+export function istKuerzel(w: string): boolean {
+  return /^\p{Ll}\p{Lu}{2,}\p{Ll}?$/u.test(w) || /^\p{Lu}{2,}\p{Ll}$/u.test(w) || /^\p{Lu}{2,4}$/u.test(w);
+}
+
+/**
+ * Sieht das Wort wie ein Substantiv oder Fachwort aus (und nicht wie ein Name)? Wörter aus den Namenslisten nie.
+ * Grundlage: Erhaltungs- und Fachlisten, Häufigkeitsliste deutscher Wörter, typische Endungen, Kürzel.
+ */
+export function siehtWieSachwortAus(w: string): boolean {
+  const teile = w.split('-').filter(Boolean);
+  if (teile.length > 1) return siehtWieSachwortAus(teile[teile.length - 1]) && !teile.every((x) => istName(x));
+  const n = normal(w);
+  if (istName(w)) return false;
+  return (
+    istKeinName(w) ||
+    W.eponyme.has(n) ||
+    W.diagnosen.has(n) ||
+    W.haeufig.has(n) ||
+    W.berufe.has(n) ||
+    SACH_ENDUNG.test(w) ||
+    istKuerzel(w)
+  );
+}
+
+function istName(w: string): boolean {
+  const n = normal(w);
+  return W.vornamen.has(n) || W.nachnamen.has(n);
+}

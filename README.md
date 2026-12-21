@@ -1,0 +1,72 @@
+# personendaten-erkennung
+
+Findet personenbezogene Angaben in deutschen Texten, vor allem in medizinischen: Namen, Geburtsdaten und andere Daten,
+Adressen, Telefonnummern, Fall- und Versichertennummern, IBAN, Einrichtungen, Berufe und mehr. Die Erkennung arbeitet mit
+Regeln, Prüfsummen und Wortlisten – im Browser oder in Node, ohne Netz und ohne Sprachmodell.
+
+**Keine Garantie auf Vollständigkeit.** Regeln übersehen Angaben. Das Ergebnis ersetzt keine Prüfung durch einen Menschen
+und macht einen Text nicht anonym.
+
+## Einbinden
+
+```
+npm install github:TDusberger/personendaten-erkennung#v1.0.0
+```
+
+npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
+`"personendaten-erkennung": "file:../personendaten-erkennung"` (nach Änderungen hier `npm run build`).
+
+## Benutzen
+
+```js
+import { erkenneStufe1, ladeWoerterbuecher } from 'personendaten-erkennung';
+
+await ladeWoerterbuecher(); // einmal: lädt rund 1,6 MB Wortlisten nach (gzip 0,6 MB)
+const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // synchron
+// [{ typ: 'PATIENT', start: 5, ende: 24, text: 'Ludwig Brandstätter', regel: …, begruendung: …, entitaet: … }, …]
+```
+
+- `start` und `ende` sind JavaScript-String-Indizes (UTF-16), `ende` exklusiv: `text.slice(f.start, f.ende) === f.text`.
+- Gleiche `entitaet` = dieselbe Person oder Angabe.
+- **Vor `ladeWoerterbuecher()` bricht jede Erkennung mit einem Fehler ab** – sie läuft nie still mit weniger Wörtern.
+- `{ eigeneEinrichtungen: ['Universitätsklinikum Musterstadt'] }` als zweiter Parameter lässt eigene Einrichtungen stehen.
+
+| Einstieg | Inhalt |
+|---|---|
+| `personendaten-erkennung` | `ladeWoerterbuecher`, `erkenneStufe1`, `erkenneStufe1Detail`, `schutzbereiche`, `ERSETZ_TYPEN`, Typen `Fund`, `ErsetzTyp` … |
+| `personendaten-erkennung/bausteine` | Wortlisten, Datums- und Prüfsummenfunktionen, einzelne Regeln; weniger stabil, Version fest einbinden |
+| `personendaten-erkennung/ersatzdaten` | Gemeinden mit PLZ und Einwohnerzahl, Geschlecht von Vornamen (für erfundene Ersatzwerte; groß, mit `import()` laden) |
+| `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
+
+## Lizenz
+
+Code: [MIT](LICENSE). **Die Wortlisten haben eigene Lizenzen**, siehe [LIZENZEN.md](LIZENZEN.md). Wer das Paket in eine
+Anwendung einbaut, muss diese Angaben anzeigen und die Dateien aus `lizenztexte/` mitliefern.
+
+## Entwickeln
+
+```
+npm install          # baut dist/
+npm test             # Tests (Node ab 22.18, führt TypeScript direkt aus)
+npm run typecheck
+npm run build
+```
+
+Nur erfundene Personen und Angaben in Tests und Beispielen.
+
+## Wortlisten neu erzeugen
+
+Nur nötig, wenn eine Quelle aktualisiert wird. Die abgeleiteten Listen liegen fertig in `src/woerterbuecher/`; die Rohdaten
+gehören nach `.cache/woerterbuecher/` und **nie ins Repository**. Einzelheiten zur Bearbeitung: [docs/WORTLISTEN.md](docs/WORTLISTEN.md).
+
+| Befehl | Rohdaten | Woher |
+|---|---|---|
+| `npm run woerterbuecher:erzeugen` | Gemeindeverzeichnis, Berliner Vornamen, FrequencyWords | lädt das Skript selbst |
+| `npm run fachwoerter:erzeugen` | `roh/icd10gm2026alpha_edvtxt_….txt`, `roh/ops2027alpha_edvtxt_….txt`, `roh/alphaidse2027_edvtxt_….txt` | [bfarm.de](https://www.bfarm.de) → Kodiersysteme → Downloads (alphabetische Verzeichnisse, EDV-Fassung TXT; den Downloadbedingungen muss man selbst zustimmen), entpacken |
+| | `roh/openthesaurus.txt` | [openthesaurus.de](https://www.openthesaurus.de/about/download) → Textversion, entpacken |
+| | `medicines-output-medicines-report_en.xlsx` | [ema.europa.eu](https://www.ema.europa.eu/en/medicines/download-medicine-data) → Medicines |
+| `npm run englisch:erzeugen` | `scowl/scowl-2020.12.07/` | [SourceForge](https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz), entpacken |
+| `npm run namensbremse:erzeugen` | Vor- und Familiennamen aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu |
+
+Reihenfolge: woerterbuecher → fachwoerter → englisch → namensbremse, jeweils auch, wenn sich eine vorher erzeugte oder eine
+handgepflegte Namensliste ändert. Danach Quelle und Stand in `src/quellen.ts` nachführen und `npm run lizenzen:schreiben`.
