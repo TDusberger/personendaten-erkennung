@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.3.1
+npm install github:TDusberger/personendaten-erkennung#v1.4.0
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -23,7 +23,7 @@ import { erkenneStufe1, ladeWoerterbuecher } from 'personendaten-erkennung';
 
 await ladeWoerterbuecher(); // einmal: lädt rund 1,7 MB Wortlisten nach (gzip 0,7 MB)
 const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // synchron
-// [{ typ: 'PATIENT', start: 5, ende: 24, text: 'Ludwig Brandstätter', regel: …, begruendung: …, entitaet: … }, …]
+// [{ typ: 'PATIENT', start: 5, ende: 24, text: 'Ludwig Brandstätter', regel: …, begruendung: …, entitaet: …, sicherheit: 'wahrscheinlich' }, …]
 ```
 
 - `start` und `ende` sind JavaScript-String-Indizes (UTF-16), `ende` exklusiv: `text.slice(f.start, f.ende) === f.text`.
@@ -34,6 +34,57 @@ const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // sy
 - **Vor `ladeWoerterbuecher()` bricht jede Erkennung mit einem Fehler ab** – sie läuft nie still mit weniger Wörtern.
 - Schlägt `ladeWoerterbuecher()` fehl (Netz), lädt der nächste Aufruf neu.
 - `{ eigeneEinrichtungen: ['Universitätsklinikum Musterstadt'] }` als zweiter Parameter lässt eigene Einrichtungen stehen.
+- `{ kontext: 'allgemein' }` für Texte außerhalb der Medizin (siehe unten); Standard ist `'medizin'`.
+- `sicherheit` an jedem Fund: `'sicher'`, `'wahrscheinlich'` oder `'unsicher'` (siehe unten).
+- Lange Texte in Stücken: `erstelleSitzung()` (siehe unten).
+
+### Sicherheitsstufe
+
+Jeder Fund hat seit 1.4.0 das Feld `sicherheit`. Die Stufe hängt nur von der Regel ab (Feld `regel`), bei einigen Regeln
+von einem festen Unterfall; sie ist keine Wahrscheinlichkeit, die aus dem Text berechnet wird. Die Tabelle steht im Code
+in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
+
+| Stufe | Richtschnur | Regeln |
+|---|---|---|
+| `sicher` | Prüfziffer stimmt, Feld mit Etikett („Name:“, „Pat.-Nr.“) oder Spaltenkopf, E-Mail, Telefon im Muster | `name-kontext:etikett`, `name-tabelle`, `name-kuerzel`, `datum-numerisch`, `datum-iso`, `datum-monatsname`, `geburtsdatum-kontext`, `alter-90`, `iban-pruefsumme`, `kvnr-pruefsumme`, `rvnr-pruefsumme`, `steuer-id-pruefsumme`, `kreditkarte-luhn`, `kvnr-label`, `fallnummer-kontext`, `patientennummer-kontext`, `auftragsnummer-kontext`, `vorgangsnummer-kontext`, `personalnummer-kontext`, `arztnummer-kontext`, `ausweis-kontext`, `ik-kontext`, `kontonummer-kontext`, `bankleitzahl-kontext`, `aktenzeichen-etikett`, `nummer-verfolgt`, `email`, `telefon-kontext`, `telefon-national`, `telefon-international`, `benutzer-kontext`, `passwort-kontext`, `schluessel-kontext`, `rechner-kontext`, `profil-adresse`, `ipv4`, `ipv6`, `plz-kontext`, `krankenkasse-woerterbuch`, `station`, `zimmer`, `merkmal-formular`, `arbeitgeber-etikett`, `tabelle-wert` |
+| `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-initiale`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext` |
+| `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet` |
+| wie die Person | Verfolgte Namen haben die Stufe der sichersten Erwähnung derselben Person | `name-verfolgt` |
+
+- Unterfälle (`regel:unterfall`) ändern nur die Stufe, nicht das Feld `regel`: `name-kontext:etikett` (nach „Name:“,
+  „Patient:“ oder in Tabellenform), `name-kontext` (nach Anrede, Titel oder Rolle mit einem Namensteil aus den Listen),
+  `name-kontext:unbekannt` (nach Rolle, kein Namensteil in den Listen); `name-woerterbuch` (Nachname aus der Liste),
+  `name-woerterbuch:unbekannt` (Nachname in keiner Liste), `name-woerterbuch:vorname` (Vorname allein);
+  `ort-gemeinde:mehrdeutig` (Gemeinde, deren Name auch ein Wort ist); `…:vermutet` (Tabellenzeile ohne Tabulatoren, Spalte
+  nur vermutet).
+- Liegt ein Fund in einem Tabellenfeld passender Art (Etikett oder Spaltenkopf), ist er mindestens so sicher wie der
+  Tabellenwert („Klara Birkenfeld“ unter „Name“: sicher, auch wenn die Namensregel allein unsicher wäre).
+
+### Kontext „allgemein“
+
+`erkenneStufe1(text, { kontext: 'allgemein' })` für Miet-, Schul-, Kunden- und Rechtssachen: Personen mit Anrede, aus
+Namensspalten und nach allgemeinen Rollen („Mieter“, „Kundin“, „Versicherte“, „Name:“) sind `PERSON` statt `PATIENT`.
+`ARZT`, `PFLEGE` und `PATIENT` nur bei eindeutigem Zusammenhang („Dr. med.“, „Ärztin“, „Pflege:“, „Pflegekraft“,
+„Patientin“), Verwandte bleiben `ANGEHOERIGER`; „Dr.“ allein, „Schwester“ und „Kollege“ ergeben `PERSON`. Hat eine Person
+eine eindeutige Erwähnung, gilt deren Rolle. Stationen nur mit Etikett („Station 4“, nicht „auf der 3a“). Sonst dieselben
+Stellen; Schutzbereiche (Fachwörter, Eponyme, Abrechnungsziffern …) gelten in beiden Kontexten.
+
+### Lange Texte in Stücken
+
+```js
+import { erstelleSitzung } from 'personendaten-erkennung';
+
+const sitzung = erstelleSitzung({ kontext: 'medizin' }); // dieselben Optionen wie erkenneStufe1
+for (const stueck of stuecke) {
+  const funde = sitzung.erkenne(stueck); // Positionen in diesem Stück
+}
+```
+
+Personen und Nummern, die in einem Stück erkannt wurden, gelten in den folgenden Stücken – wie in einem einzigen Aufruf;
+eine Person behält über alle Stücke dieselbe `entitaet`. Grenzen: Was erst in einem späteren Stück erkannt wird, findet
+die Sitzung in früheren Stücken nicht nachträglich; ein Typ, den erst eine spätere Erwähnung festlegt („Dr. med.“ nach
+„Frau“), gilt erst ab dort. Am besten an Absatzgrenzen teilen: Ein Schnitt mitten in einer Zeile, einem Namen oder
+zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 
 | Einstieg | Inhalt |
 |---|---|
@@ -43,6 +94,22 @@ const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // sy
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.4.0** (keine Brüche: wer wie bisher aufruft, bekommt dieselben Funde – Typ, Stelle, Regel, Begründung, Entität)
+
+- **Neues Feld `sicherheit`** an jedem Fund (`'sicher' | 'wahrscheinlich' | 'unsicher'`, Typ `Sicherheit`), festgelegt je
+  Regel; Tabelle `SICHERHEIT_JE_REGEL` und `SICHERHEITEN` exportiert. Im Typ `Fund` optional, Stufe 1 setzt es immer.
+- **Neue Option `kontext: 'medizin' | 'allgemein'`** (Standard `'medizin'`, unverändert).
+- **Neue Schnittstelle `erstelleSitzung(optionen)`** mit `sitzung.erkenne(text)` / `sitzung.erkenneDetail(text)` für
+  lange Texte in Stücken.
+- **Laufzeit annähernd linear:** 400 KB dicht gefüllter Fließtext in rund 0,4 s statt 49 s, 400 KB Korpustext in
+  1,2 s statt 15 s; die Zeit je KB wächst von 50 KB bis 400 KB höchstens um das 1,3-Fache (`npm run laufzeit`;
+  Überschneidungen und Namensverfolgung ohne Vergleich „jede mit jeder“).
+- Tabelle aus PDF oder Bild, Zeile mit nur einem Wert ohne Tabulatoren („4711999“): Der Wert wird gemeldet – mit dem Typ
+  der Spalte, zu der er als einzige passt, sonst als allgemeine Nummer (`VORGANGSNUMMER`), Sicherheit `unsicher`; ein Name
+  darin wird wie in den übrigen Zeilen `PATIENT`.
+- Unter einem Tabellenkopf geht die Spalte vor der Postleitzahl: `Personalnummer⇥Name⏎77123⇥Konrad Ulmenhof` ergibt
+  `PERSONALNUMMER` und eine Person statt PLZ, Ort und Nachname.
 
 **1.3.1**
 

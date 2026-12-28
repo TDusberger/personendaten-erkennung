@@ -2,6 +2,7 @@
 //
 //   await ladeWoerterbuecher();          // einmal; lädt die großen Wortlisten nach
 //   const funde = erkenneStufe1(text);   // synchron
+//   const sitzung = erstelleSitzung();   // langer Text in Stücken: sitzung.erkenne(stueck) je Stück
 //
 // Vor dem Laden bricht jede Erkennung mit einem Fehler ab.
 export {
@@ -9,6 +10,7 @@ export {
   eigeneBereiche,
   erkenneStufe1,
   erkenneStufe1Detail,
+  erstelleSitzung,
   istErhaltText,
   ladeWoerterbuecher,
   schutzbereiche,
@@ -18,6 +20,8 @@ export {
   type Schutz,
   type Stufe1Ergebnis,
   type Stufe1Optionen,
+  type Sitzung,
   type Zusammengezogen,
 } from './stufe1/index.ts';
-export { ERSETZ_TYPEN, type ErsetzTyp, type Fund } from './typen.ts';
+export { ERSETZ_TYPEN, SICHERHEITEN, type ErsetzTyp, type Fund, type Sicherheit } from './typen.ts';
+export { SICHERHEIT_JE_REGEL } from './stufe1/sicherheit.ts';

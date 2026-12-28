@@ -1,16 +1,18 @@
 // Stufe 1: regelbasierte Erkennung. Reine Funktion text → Funde[] (ohne Sprachmodell, ohne Netz).
-import type { Fund } from '../typen.ts';
+import type { ErsetzTyp, Fund } from '../typen.ts';
 import { ABRECHNUNGSZIFFER, findeAbrechnungsziffern } from './abrechnung.ts';
 import { findeAngaben } from './angaben.ts';
 import { findeBerufe } from './beruf.ts';
 import { findeDaten } from './daten.ts';
-import { findeMuster } from './muster.ts';
-import { findeNamen } from './namen.ts';
+import { findeMuster, type WerteGedaechtnis } from './muster.ts';
+import { findeNamen, typAllgemeinSpalte, type NamenGedaechtnis } from './namen.ts';
+import { sicherer, stufeVon } from './sicherheit.ts';
 import { findeOrte } from './orte.ts';
 import { zusammenziehen } from './sperrung.ts';
 import { findeSchutz } from './schutz.ts';
 import { findeWendungen } from './wendungen.ts';
 import { findeTabellenfelder } from './tabelle.ts';
+import { Belegt, Bereiche, Raster } from './bereiche.ts';
 import {
   W,
   bisFeldgrenze,
@@ -27,10 +29,6 @@ import {
 export { ladeWoerterbuecher, woerterbuecherGeladen };
 
 export type { Schutz };
-
-function ueberlappt(a: { start: number; ende: number }, b: { start: number; ende: number }): boolean {
-  return a.start < b.ende && b.start < a.ende;
-}
 
 /** Entitätsschlüssel für Nicht-Namen: gleicher Text (normalisiert) → gleiche Entität. */
 function schluessel(text: string, k: Kandidat): string {
@@ -54,7 +52,17 @@ export interface Stufe1Optionen {
    * ersetzt – auch nicht ihre Bestandteile (Ort im Namen). Standard: leer.
    */
   eigeneEinrichtungen?: string[];
+  /**
+   * Art der Texte (seit 1.4.0). "medizin" (Standard): Personen mit Anrede, aus Namensspalten und nach allgemeinen Rollen
+   * sind PATIENT. "allgemein" (Miet-, Schul-, Kunden-, Rechtssachen): diese sind PERSON; ARZT, PFLEGE und PATIENT nur bei
+   * eindeutigem Zusammenhang ("Dr. med.", "Ärztin", "Pflege:", "Patient:"), Verwandte bleiben ANGEHOERIGER;
+   * Stationen nur mit Etikett ("Station 4", nicht "auf der 3a"). Dieselben Stellen, nur andere Typen.
+   */
+  kontext?: 'medizin' | 'allgemein';
 }
+
+/** Gedächtnis einer Sitzung (siehe erstelleSitzung): bekannte Personen und Nummern aus früheren Stücken */
+export interface Gedaechtnis extends NamenGedaechtnis, WerteGedaechtnis {}
 
 /** Bereiche der eigenen Einrichtungen im Text (ganze Wörter, Groß-/Kleinschreibung egal). */
 export function eigeneBereiche(text: string, namen: string[]): Schutz[] {
@@ -109,10 +117,10 @@ const PERSONEN = new Set(['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL
  * Dr. Rosenhain & Partner"): überlappende Stellen werden eine Einrichtung.
  */
 function verbindeBildung(kandidaten: Kandidat[], gesperrt: (k: Kandidat) => boolean): void {
-  const andere = kandidaten.filter((k) => (k.typ === 'EINRICHTUNG' || k.typ === 'ARBEITGEBER') && k.regel !== 'einrichtung-bildung' && !gesperrt(k));
+  const andere = new Raster(kandidaten.filter((k) => (k.typ === 'EINRICHTUNG' || k.typ === 'ARBEITGEBER') && k.regel !== 'einrichtung-bildung' && !gesperrt(k)));
   for (const b of kandidaten) {
     if (b.regel !== 'einrichtung-bildung' || gesperrt(b)) continue;
-    for (let k = andere.find((x) => ueberlappt(x, b)); k; k = andere.find((x) => ueberlappt(x, b) && (x.start < b.start || x.ende > b.ende))) {
+    for (let k: Kandidat | undefined = andere.ueberlappend(b)[0]; k; k = andere.ueberlappend(b).find((x) => x.start < b.start || x.ende > b.ende)) {
       b.start = Math.min(b.start, k.start);
       b.ende = Math.max(b.ende, k.ende);
       b.prio = Math.max(b.prio, k.prio);
@@ -121,13 +129,42 @@ function verbindeBildung(kandidaten: Kandidat[], gesperrt: (k: Kandidat) => bool
   }
 }
 
+/** Begründung eines Tabellenwerts */
+function wertGrund(f: { etikett: string; vermutet?: boolean }): string {
+  return f.vermutet ? `Wert in einer Tabellenzeile ohne Spaltenzuordnung, vermutlich „${f.etikett}“` : `Wert in einer Tabellenzeile nach „${f.etikett}“`;
+}
+
+/**
+ * Für Stellen h: Gibt es eine, die k ganz enthält und länger ist? (wie h.some((x) => x.start <= k.start &&
+ * x.ende >= k.ende && x.ende - x.start > k.ende - k.start), aber mit Binärsuche)
+ */
+function umschliesst(h: readonly { start: number; ende: number }[]): (k: { start: number; ende: number }) => boolean {
+  const s = [...h].sort((a, b) => a.start - b.start);
+  const maxEnde = [-Infinity];
+  for (const x of s) maxEnde.push(Math.max(maxEnde[maxEnde.length - 1], x.ende));
+  return (k) => {
+    let lo = 0, hi = s.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (s[m].start < k.start) lo = m + 1; else hi = m; }
+    // früher beginnend: reicht eine bis k.ende, ist sie länger
+    if (maxEnde[lo] >= k.ende) return true;
+    // gleich beginnend: muss weiter reichen
+    for (let i = lo; i < s.length && s[i].start === k.start; i++) if (s[i].ende > k.ende) return true;
+    return false;
+  };
+}
+
 /** Funde und Schutzbereiche, immer in Positionen des übergebenen Textes (auch bei gesperrter Schrift). */
 export function erkenneStufe1Detail(text: string, opt: Stufe1Optionen = {}): Stufe1Ergebnis {
+  return erkenneMitGedaechtnis(text, opt);
+}
+
+/** Wie erkenneStufe1Detail; mit Gedächtnis gelten Personen und Nummern früherer Stücke auch hier (und es wird ergänzt). */
+export function erkenneMitGedaechtnis(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): Stufe1Ergebnis {
   // Ohne Häufigkeitsliste wären Fachwörter nach Rollenwörtern wieder Namen: lieber abbrechen als still schlechter erkennen
   pruefeGeladen();
   const z = zusammenziehen(text);
-  if (z.text === text) return erkenne(text, opt);
-  const { funde, schutz } = erkenne(z.text, opt);
+  if (z.text === text) return erkenne(text, opt, gedaechtnis);
+  const { funde, schutz } = erkenne(z.text, opt, gedaechtnis);
   let bis = 0;
   return {
     funde: funde.map((f, i) => {
@@ -142,15 +179,17 @@ export function erkenneStufe1Detail(text: string, opt: Stufe1Optionen = {}): Stu
   };
 }
 
-function erkenne(text: string, opt: Stufe1Optionen): Stufe1Ergebnis {
+function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): Stufe1Ergebnis {
+  const allgemein = opt.kontext === 'allgemein';
   const klein = istKleinschreibText(text);
   const ziffern = findeAbrechnungsziffern(text);
-  const kandidaten: Kandidat[] = [
-    ...findeMuster(text),
+  const zifferB = new Bereiche(ziffern);
+  let kandidaten: Kandidat[] = [
+    ...findeMuster(text, gedaechtnis),
     ...findeDaten(text),
     ...findeOrte(text, ziffern),
     ...findeAngaben(text),
-    ...findeNamen(text, klein),
+    ...findeNamen(text, klein, gedaechtnis),
     ...findeBerufe(text, klein),
   ]
     // Kein Fund geht über eine Feldgrenze (Tab, mehrere Leerzeichen, Zeilenumbruch) hinaus
@@ -160,44 +199,54 @@ function erkenne(text: string, opt: Stufe1Optionen): Stufe1Ergebnis {
     })
     .filter((k): k is Kandidat => k !== null && k.ende > k.start)
     // Abrechnungsziffern sind weder Jahr ("2006") noch Rufnummer oder Kennnummer ("11302X")
-    .filter((k) => ETIKETTIERT.test(k.regel) || !ziffern.some((z) => ueberlappt(z, k)));
+    .filter((k) => ETIKETTIERT.test(k.regel) || !zifferB.ueberlappt(k))
+    // Kontext "allgemein": Station nur mit Etikett ("auf der 3a" ist dort keine Station)
+    .filter((k) => !(allgemein && k.regel === 'station-auf'));
   const schutz = [...findeSchutz(text), ...ziffern];
   const eigene = bereicheVon(text, opt.eigeneEinrichtungen ?? []);
+  const schutzB = new Bereiche(schutz), eigeneB = new Bereiche(eigene);
 
-  verbindeBildung(kandidaten, (k) => (k.wortbasiert && schutz.some((s) => ueberlappt(s, k))) || eigene.some((s) => ueberlappt(s, k)));
+  verbindeBildung(kandidaten, (k) => (k.wortbasiert && schutzB.ueberlappt(k)) || eigeneB.ueberlappt(k));
 
   // Verfolgte Namen und Namen allein aus dem Wörterbuch wachsen nicht in eine längere Entität anderen Typs hinein
   // und spalten sie nicht ("BKK Linde" bleibt eine Kasse, auch wenn "Linde" sonst als Name verfolgt wird)
   const fremd = (k: Kandidat) =>
-    !PERSONEN.has(k.typ) && !(k.wortbasiert && schutz.some((s) => ueberlappt(s, k))) && !eigene.some((s) => ueberlappt(s, k));
-  const huelle = kandidaten.filter(fremd);
+    !PERSONEN.has(k.typ) && !(k.wortbasiert && schutzB.ueberlappt(k)) && !eigeneB.ueberlappt(k);
+  const huelle = umschliesst(kandidaten.filter(fremd));
   const schwach = (k: Kandidat) => k.regel === 'name-verfolgt' || k.regel === 'name-woerterbuch';
-  for (let i = kandidaten.length - 1; i >= 0; i--) {
-    const k = kandidaten[i];
-    if (schwach(k) && huelle.some((h) => h.start <= k.start && h.ende >= k.ende && h.ende - h.start > k.ende - k.start)) kandidaten.splice(i, 1);
-  }
+  kandidaten = kandidaten.filter((k) => !(schwach(k) && huelle(k)));
 
   kandidaten.sort((a, b) => b.prio - a.prio || b.ende - b.start - (a.ende - a.start) || a.start - b.start);
-  const angenommen: Kandidat[] = [];
+  let angenommen: Kandidat[] = [];
+  const belegt = new Belegt();
   for (const k of kandidaten) {
-    if (k.wortbasiert && schutz.some((s) => ueberlappt(s, k))) continue;
+    if (k.wortbasiert && schutzB.ueberlappt(k)) continue;
     // Eigene Einrichtung: weder als Ganzes noch in Teilen ersetzen
-    if (eigene.some((s) => ueberlappt(s, k)) && ['EINRICHTUNG', 'ORT', 'ARBEITGEBER', 'PERSON', 'PATIENT', 'ARZT'].includes(k.typ)) continue;
-    if (angenommen.some((a) => ueberlappt(a, k))) continue;
+    if (eigeneB.ueberlappt(k) && ['EINRICHTUNG', 'ORT', 'ARBEITGEBER', 'PERSON', 'PATIENT', 'ARZT'].includes(k.typ)) continue;
+    if (belegt.ueberlappt(k)) continue;
     angenommen.push(k);
+    belegt.fuegeHinzu(k);
   }
-  // Tabellenzeilen "Etikett → Wert": Typ übernehmen (Datum → Geburtsdatum) und nicht abgedeckte Teile des Werts ergänzen
+  // Tabellenzeilen "Etikett → Wert": Typ übernehmen (Datum → Geburtsdatum) und nicht abgedeckte Teile des Werts ergänzen.
+  // Die angenommenen Stellen liegen dafür in einem Raster nach Textposition (Reihenfolge bleibt die der Annahme).
+  const raster = new Raster(angenommen);
   for (const f of findeTabellenfelder(text)) {
+    const drin = (x: Kandidat) => x.start >= f.start && x.ende <= f.ende;
     // In einem Sachwert (Kasse, Einrichtung …) ist ein nur verfolgter Name kein eigener Fund – der Wert bleibt ganz
     if (!PERSONEN.has(f.typ)) {
-      for (const a of angenommen.filter((x) => x.start >= f.start && x.ende <= f.ende && PERSONEN.has(x.typ) && schwach(x))) {
-        angenommen.splice(angenommen.indexOf(a), 1);
+      for (const a of raster.ueberlappend(f).filter((x) => drin(x) && PERSONEN.has(x.typ) && schwach(x))) raster.entferne(a);
+    }
+    const nah = raster.ueberlappend(f);
+    const innen = nah.filter(drin);
+    for (const a of innen) if (a.typ === 'DATUM' && f.typ === 'GEBURTSDATUM') a.typ = 'GEBURTSDATUM';
+    // Ein Fund passender Art in einem Feld mit Etikett oder Spaltenkopf ist mindestens so sicher wie der Tabellenwert
+    for (const a of innen) {
+      if (a.typ === f.typ || (PERSONEN.has(a.typ) && PERSONEN.has(f.typ))) {
+        a.sicherheit = sicherer(a.sicherheit ?? stufeVon(a.stufe ?? a.regel), stufeVon(f.vermutet ? 'tabelle-wert:vermutet' : 'tabelle-wert'));
       }
     }
-    const innen = angenommen.filter((a) => a.start >= f.start && a.ende <= f.ende);
-    for (const a of innen) if (a.typ === 'DATUM' && f.typ === 'GEBURTSDATUM') a.typ = 'GEBURTSDATUM';
-    if (angenommen.some((a) => ueberlappt(a, f) && (a.start < f.start || a.ende > f.ende))) continue;
-    if (eigene.some((s) => ueberlappt(s, f))) continue;
+    if (nah.some((a) => !drin(a))) continue;
+    if (eigeneB.ueberlappt(f)) continue;
     // Datum: die Datumsregeln sind genauer – ist dort schon ein Datum erkannt, nichts ergänzen (Uhrzeit bleibt)
     if ((f.typ === 'DATUM' || f.typ === 'GEBURTSDATUM') && innen.some((a) => a.typ === 'DATUM' || a.typ === 'GEBURTSDATUM')) continue;
     // Personen: ist der Wert schon als Person erkannt, nichts ergänzen (Titel, Kommata bleiben stehen)
@@ -208,8 +257,8 @@ function erkenne(text: string, opt: Stufe1Optionen): Stufe1Ergebnis {
       while (s0 < e0 && /[\s,;:/()·-]/.test(text[s0])) s0++;
       while (e0 > s0 && /[\s,;:/()·.-]/.test(text[e0 - 1])) e0--;
       if (innen.length > 1 || innen[0].start !== s0 || innen[0].ende !== e0) {
-        for (const a of innen) angenommen.splice(angenommen.indexOf(a), 1);
-        angenommen.push({ ...innen[0], start: s0, ende: e0, regel: 'tabelle-wert', begruendung: `Wert in einer Tabellenzeile nach „${f.etikett}“`, entitaet: undefined });
+        for (const a of innen) raster.entferne(a);
+        raster.dazu({ ...innen[0], start: s0, ende: e0, regel: 'tabelle-wert', begruendung: wertGrund(f), entitaet: undefined, stufe: f.vermutet ? 'tabelle-wert:vermutet' : undefined, sicherheit: undefined });
       }
       continue;
     }
@@ -227,15 +276,17 @@ function erkenne(text: string, opt: Stufe1Optionen): Stufe1Ergebnis {
       if (e <= s || !/[\p{L}\p{N}]/u.test(text.slice(s, e))) continue;
       // Titel und Fachabteilungen allein nicht ergänzen
       if (/^(?:(?:Dr\.?|Prof\.?|med\.?|Herrn?|Frau|Hr\.?|Fr\.?|Schwester|Sr\.?|Pfl\.?|Pfleger(?:in)?|cand\.?|PD)(?:[ \t]+|$))+$/i.test(text.slice(s, e) + ' ')) continue;
-      if (schutz.some((x) => ueberlappt(x, { start: s, ende: e }))) continue;
+      if (schutzB.ueberlappt({ start: s, ende: e })) continue;
       // Fachabteilungen bleiben erhalten ("Station: Kardiologie")
       if (text.slice(s, e).split(/[\s/-]+/).every((w) => W.fach.has(normal(w)) || W.funktion.has(normal(w)))) continue;
-      angenommen.push({
-        typ: f.typ, start: s, ende: e, regel: 'tabelle-wert', prio: 0,
-        begruendung: `Wert in einer Tabellenzeile nach „${f.etikett}“`,
+      raster.dazu({
+        typ: f.typ, start: s, ende: e, regel: 'tabelle-wert', prio: 0, begruendung: wertGrund(f),
+        stufe: f.vermutet ? 'tabelle-wert:vermutet' : undefined,
+        typAllgemein: PERSONEN.has(f.typ) ? typAllgemeinSpalte(f.etikett, f.typ as Parameters<typeof typAllgemeinSpalte>[1]) : undefined,
       });
     }
   }
+  angenommen = raster.liste();
   // Akademische Titel direkt vor einer Person gehören zur Stelle ("Frau Dr. Martina Seefeld" → "Dr. Martina Seefeld"),
   // bei allen Personentypen; Anrede (Herr/Frau) bleibt stehen. Der Ersatz übernimmt Titel-Teile unverändert.
   for (const a of angenommen) {
@@ -250,7 +301,7 @@ function erkenne(text: string, opt: Stufe1Optionen): Stufe1Ergebnis {
   angenommen.sort((a, b) => a.start - b.start);
 
   const funde: Fund[] = angenommen.map((k) => ({
-    typ: k.typ,
+    typ: allgemein ? ((k.typAllgemein ?? k.typ) as ErsetzTyp) : k.typ,
     start: k.start,
     ende: k.ende,
     text: text.slice(k.start, k.ende),
@@ -258,6 +309,7 @@ function erkenne(text: string, opt: Stufe1Optionen): Stufe1Ergebnis {
     regel: k.regel,
     begruendung: k.begruendung,
     entitaet: schluessel(text, k),
+    sicherheit: k.sicherheit ?? stufeVon(k.stufe ?? k.regel),
   }));
   vereinheitliche(funde);
   return { funde, schutz };
@@ -277,6 +329,28 @@ export { ABRECHNUNGSZIFFER };
 export { zusammenziehen, type Zusammengezogen } from './sperrung.ts';
 export { istErhaltText } from './schutz.ts';
 export { WENDUNG } from './wendungen.ts';
+
+/** Sitzung für einen langen Text in Stücken (siehe erstelleSitzung) */
+export interface Sitzung {
+  /** Funde eines Stücks, in Positionen dieses Stücks */
+  erkenne(text: string): Fund[];
+  /** Funde und Schutzbereiche eines Stücks, in Positionen dieses Stücks */
+  erkenneDetail(text: string): Stufe1Ergebnis;
+}
+
+/**
+ * Sitzung für sehr lange Texte, die der Aufrufer in Stücke teilt (seit 1.4.0): Personen und Nummern, die in einem Stück
+ * erkannt wurden, gelten auch in den folgenden Stücken – wie innerhalb eines einzigen Aufrufs. Personen behalten über
+ * alle Stücke denselben Entitätsschlüssel ("person:3"). Was erst in einem späteren Stück erkannt wird, findet die
+ * Sitzung in früheren Stücken nicht nachträglich.
+ */
+export function erstelleSitzung(opt: Stufe1Optionen = {}): Sitzung {
+  const g: Gedaechtnis = { personen: [], werte: new Map() };
+  return {
+    erkenneDetail: (text) => erkenneMitGedaechtnis(text, opt, g),
+    erkenne: (text) => erkenneMitGedaechtnis(text, opt, g).funde,
+  };
+}
 
 /** Stufe 1: text → Funde (Typ, Position, Regel, Begründung, Entität). */
 export function erkenneStufe1(text: string, opt: Stufe1Optionen = {}): Fund[] {

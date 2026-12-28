@@ -6,6 +6,7 @@
 // füllt danach nur die Teile des Werts, die keine andere Regel abgedeckt hat.
 import type { ErsetzTyp } from '../typen.ts';
 import { keineAllgemeineKennung } from './muster.ts';
+import { W, istKeinName, normal, siehtWieSachwortAus } from './werkzeuge.ts';
 
 /** Kennnummer-Form (Ziffern ≥ 5 mit Buchstabe oder Bindestrich); dieselbe Regel wie in muster.ts. */
 function kennnummer(w: string): boolean {
@@ -68,12 +69,19 @@ export function istEtikett(wort: string): boolean {
   return ETIKETT_RE.test(wort.trim().replace(/:$/, ''));
 }
 
+/** Etiketten, längstes Muster zuerst, einmal übersetzt */
+let ETIKETTEN_RE: { re: RegExp; typ: ErsetzTyp }[] | undefined;
+const TYP_GEMERKT = new Map<string, ErsetzTyp | null>();
+
 function typVon(etikett: string): ErsetzTyp | null {
   const e = etikett.trim().replace(/:$/, '').trim();
-  for (const x of [...ETIKETTEN].sort((a, b) => b.re.length - a.re.length)) {
-    if (new RegExp(`^(?:${x.re})$`, 'iu').test(e)) return x.typ;
-  }
-  return allgemeineNummer(e) ? 'VORGANGSNUMMER' : null;
+  let typ = TYP_GEMERKT.get(e);
+  if (typ !== undefined) return typ;
+  ETIKETTEN_RE ??= [...ETIKETTEN].sort((a, b) => b.re.length - a.re.length).map((x) => ({ re: new RegExp(`^(?:${x.re})$`, 'iu'), typ: x.typ }));
+  typ = ETIKETTEN_RE.find((x) => x.re.test(e))?.typ ?? (allgemeineNummer(e) ? 'VORGANGSNUMMER' : null);
+  if (TYP_GEMERKT.size >= 50_000) TYP_GEMERKT.clear();
+  TYP_GEMERKT.set(e, typ);
+  return typ;
 }
 
 /** Sonstiges Nummern-Etikett ("Mitgliedsnummer", "Versicherungsschein-Nr."), keine Ruf-, Haus- oder Artikelnummer. */
@@ -91,6 +99,8 @@ export interface Tabellenfeld {
   /** Bereich des Werts */
   start: number;
   ende: number;
+  /** Zeile ohne Tabulatoren unter einem Tabellenkopf: Spalte nur vermutet (seit 1.4.0) */
+  vermutet?: boolean;
 }
 
 const PERSONEN = new Set<ErsetzTyp>(['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON']);
@@ -170,8 +180,16 @@ function istKopfwort(t: string): boolean {
   return !!typVon(t) || SPALTENKOPF.test(t.replace(/:$/, '').trim());
 }
 
+/** Letztes Ergebnis: mehrere Regeln fragen für denselben Text nach den Tabellenfeldern */
+let zuletzt: { text: string; felder: Tabellenfeld[] } | undefined;
+
 /** Findet "Etikett → Wert"-Paare: nebeneinander (Etikett, Wert, Etikett, Wert …) und in Spaltentabellen (Kopfzeile oben). */
 export function findeTabellenfelder(text: string): Tabellenfeld[] {
+  if (zuletzt?.text !== text) zuletzt = { text, felder: sucheTabellenfelder(text) };
+  return [...zuletzt.felder];
+}
+
+function sucheTabellenfelder(text: string): Tabellenfeld[] {
   const aus: Tabellenfeld[] = [];
   let pos = 0;
   /** Aktive Spaltentabelle: Spalten mit Position (bei Leerzeichen-Spalten) bzw. Index (bei Tabulatoren und Trennzeichen). */
@@ -204,8 +222,13 @@ export function findeTabellenfelder(text: string): Tabellenfeld[] {
       continue;
     }
     // Aus PDF und Bild kommt dieselbe Zeile oft ohne Tabulatoren ("4C"): ein einzelner kurzer Wert beendet die Tabelle
-    // ebenfalls nicht; welcher Spalte er gehört, ist unbekannt, deshalb wird er nicht zugeordnet
-    if (kopf && kopfTab && f.length === 1 && !z.includes('\t') && f[0].text.length <= 20 && f[0].text.split(/\s+/).length <= 2 && !/[.!?:]$/.test(f[0].text) && !typVon(f[0].text)) continue;
+    // ebenfalls nicht. Welcher Spalte er gehört, ist nicht sicher: gemeldet wird er mit der Spalte, zu deren Art er als
+    // einzige passt, ein Wert mit Ziffern sonst als allgemeine Nummer (beides "vermutet", Sicherheit unsicher)
+    if (kopf && kopfTab && f.length === 1 && !z.includes('\t') && f[0].text.length <= 20 && f[0].text.split(/\s+/).length <= 2 && !/[.!?:]$/.test(f[0].text) && !typVon(f[0].text)) {
+      const sp = vermuteSpalte(f[0].text, kopf);
+      if (sp) aus.push({ etikett: sp.etikett, typ: sp.typ, start: f[0].start, ende: f[0].start + f[0].text.length, vermutet: true });
+      continue;
+    }
     if (!f.length) { kopf = null; continue; } // Leerzeile beendet eine Tabelle (ein wartendes Etikett bleibt)
     if (wartend) {
       const w = wartend;
@@ -291,6 +314,61 @@ export function findeTabellenfelder(text: string): Tabellenfeld[] {
       if (pruefeWert(wt, wertTyp(wt, typ))) aus.push({ etikett: sp.text, typ: wertTyp(wt, typ), start: feld.start, ende: feld.start + wt.length });
     }
   }
+}
+
+/** Passt ein Wert seiner Form nach zu einer Spalte dieses Typs? (für Zeilen, deren Spalte nicht bekannt ist) */
+function passtZuTyp(w: string, typ: ErsetzTyp): boolean {
+  const ziffern = (w.match(/\d/g) ?? []).length;
+  if (PERSONEN.has(typ)) {
+    // Jedes Wort sieht wie ein Name aus: kein Fach- oder Allgemeinwort ("Visite", "Kardiologie")
+    return !ziffern && /^\p{Lu}[\p{L}'’-]+(?:,? \p{Lu}[\p{L}'’-]+)?$/u.test(w) &&
+      w.split(/,? /).every((x) => !istKeinName(x) && (W.vornamen.has(normal(x)) || W.nachnamen.has(normal(x)) || !siehtWieSachwortAus(x)));
+  }
+  switch (typ) {
+    case 'DATUM':
+    case 'GEBURTSDATUM':
+      return /^\d{1,2}\.\s?\d{1,2}\.\s?(?:\d{2}|\d{4})?$/.test(w);
+    case 'TELEFON':
+      return /^\+?[\d ()/-]+$/.test(w) && ziffern >= 6 && /\d[ /-]?\d/.test(w);
+    case 'PLZ':
+      return /^\d{5}$/.test(w);
+    case 'ZIMMER':
+      return /^\d{1,4}[a-z]?$/.test(w); // "12a"; "4C" ist eher eine Station
+    case 'STATION':
+      return /^(?=[\p{L}\d-]*\d)[\p{L}\d-]{1,6}$/u.test(w);
+    case 'KVNR':
+      return /^[A-Z] ?\d{3} ?\d{3} ?\d{3}$/.test(w);
+    case 'EMAIL':
+      return w.includes('@');
+    case 'FALLNUMMER':
+    case 'PATIENTENNUMMER':
+    case 'AUFTRAGSNUMMER':
+    case 'VORGANGSNUMMER':
+    case 'PERSONALNUMMER':
+    case 'ARZTNUMMER':
+    case 'KONTONUMMER':
+      // Kennnummer: Buchstaben, Ziffern, Bindestrich und Schrägstrich, mindestens fünf Ziffern (ein Datum ist keine)
+      return /^[\p{L}\d][\p{L}\d/-]*$/u.test(w) && ziffern >= 5;
+    default:
+      return false;
+  }
+}
+
+/**
+ * Spalte für einen einzelnen Wert in einer Zeile ohne Tabulatoren unter einem Tab-Kopf: die einzige Spalte, zu der er
+ * passt; ein Name in die Namensspalte(n); ein Wert mit Ziffern ohne eindeutige Spalte als allgemeine Nummer.
+ */
+function vermuteSpalte(w: string, kopf: { text: string }[]): { etikett: string; typ: ErsetzTyp } | null {
+  const spalten = kopf.flatMap((k) => { const typ = typVon(k.text); return typ ? [{ etikett: k.text.replace(/:$/, ''), typ }] : []; });
+  const passend = spalten.filter((s) => passtZuTyp(w, s.typ) && pruefeWert(w, s.typ));
+  if (/\d/.test(w)) {
+    if (passend.length === 1) return passend[0];
+    return KEIN_WERT.test(w) ? null : { etikett: 'Nummer', typ: 'VORGANGSNUMMER' };
+  }
+  // Name: alle Namensspalten haben denselben Typ, sonst PERSON
+  if (!passend.length) return null;
+  const typen = new Set(passend.map((s) => s.typ));
+  return { etikett: passend[0].etikett, typ: typen.size === 1 ? passend[0].typ : 'PERSON' };
 }
 
 /** Kürzt einen Wert vor einem weiteren Etikett im selben Feld ("TK, Vers.-Nr. …"). */

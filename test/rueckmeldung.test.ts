@@ -168,8 +168,9 @@ test('18: Zeile mit nur einer gefüllten Zelle beendet die Tabulator-Tabelle nic
   enthaelt(`${kopf}Klara Birkenfeld⇥3⇥4711882⏎⇥4⇥⏎⇥⇥⏎⇥⇥4711884⏎Konrad Ulmenhof⇥5⇥4711883`, [...alle, 'FALLNUMMER:4711884']);
   // ohne abschließenden Tabulator ("⇥4")
   enthaelt(`${kopf}Klara Birkenfeld⇥3⇥4711882⏎⇥4⏎Konrad Ulmenhof⇥5⇥4711883`, alle);
-  // aus PDF/Bild ohne Tabulatoren ("4C" allein): Tabelle läuft weiter, der Wert selbst bleibt ohne Spalte
-  enthaelt(`Name⇥Personalnummer⇥Station⏎Jonas Brückmann⇥77101⇥4B⏎4C⏎Grace Okafor⇥77158⇥4C`, ['PERSONALNUMMER:77158']);
+  // aus PDF/Bild ohne Tabulatoren ("4C" allein): Tabelle läuft weiter; seit 1.4.0 wird der Wert mit der Spalte gemeldet,
+  // zu der er als einzige passt (Rückmeldung 19, siehe schnittstelle.test.ts)
+  enthaelt(`Name⇥Personalnummer⇥Station⏎Jonas Brückmann⇥77101⇥4B⏎4C⏎Grace Okafor⇥77158⇥4C`, ['PERSONALNUMMER:77158', 'STATION:4C']);
   // ein Satz ohne Tabulator beendet sie weiterhin
   const s = funde(`Name⇥Station⏎Klara Birkenfeld⇥3⏎Die Visite fand um 8 Uhr statt.⏎Hinweis⇥4711882`);
   assert.ok(!s.some((x) => x.startsWith('STATION:4711882')), s.join(' | '));

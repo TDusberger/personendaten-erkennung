@@ -1,6 +1,6 @@
 // Gemeinsame Hilfen für die Regeln der Stufe 1.
-import type { ErsetzTyp } from '../typen.ts';
-import { menge, normal } from '../woerterbuecher/hilfen.ts';
+import type { ErsetzTyp, Sicherheit } from '../typen.ts';
+import { menge, normal as normalRoh } from '../woerterbuecher/hilfen.ts';
 import { VORNAMEN, MEHRDEUTIGE_VORNAMEN } from '../woerterbuecher/vornamen.ts';
 import { NACHNAMEN, MEHRDEUTIGE_NACHNAMEN } from '../woerterbuecher/nachnamen.ts';
 import { FUNKTIONSWOERTER, ALLGEMEINE_WOERTER } from '../woerterbuecher/allgemein.ts';
@@ -19,7 +19,19 @@ import { ORTE } from '../woerterbuecher/orte.ts';
 import { GEMEINDEN, GEMEINDEN_MEHRDEUTIG } from '../woerterbuecher/gemeinden.ts';
 import { VORNAMEN_BERLIN, VORNAMEN_BERLIN_MEHRDEUTIG } from '../woerterbuecher/vornamen-berlin.ts';
 
-export { normal };
+/** Zwischenspeicher für normal(): dieselben Wörter werden in einem Text sehr oft verglichen */
+const NORMAL = new Map<string, string>();
+/** Normalisiert für Wörterbuchvergleiche (siehe hilfen.ts), mit Zwischenspeicher für kurze Zeichenketten. */
+export function normal(s: string): string {
+  if (s.length > 40) return normalRoh(s);
+  let n = NORMAL.get(s);
+  if (n === undefined) {
+    if (NORMAL.size >= 200_000) NORMAL.clear();
+    n = normalRoh(s);
+    NORMAL.set(s, n);
+  }
+  return n;
+}
 
 /** Ein Kandidat vor der Auflösung von Überschneidungen. */
 export interface Kandidat {
@@ -34,6 +46,12 @@ export interface Kandidat {
   entitaet?: string;
   /** Wortbasierte Kandidaten werden von Erhalt-Stellen (Eponyme, Wirkstoffe …) verdrängt. */
   wortbasiert?: boolean;
+  /** Schlüssel in der Sicherheitstabelle, wenn er von der Regel abweicht ("name-kontext:unbekannt"); sonst gilt regel */
+  stufe?: string;
+  /** Sicherheitsstufe, wenn sie nicht aus der Tabelle kommt (verfolgte Namen: wie die Person) */
+  sicherheit?: Sicherheit;
+  /** Typ im Kontext "allgemein", wenn er vom Typ abweichen kann (Personen) */
+  typAllgemein?: ErsetzTyp;
 }
 
 /** Bereich, der nie ersetzt werden darf (Eponym-Phrase, Wirkstoff, Laborparameter …). */

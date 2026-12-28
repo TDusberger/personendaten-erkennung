@@ -1,12 +1,14 @@
 // Adressen, PLZ, Orte, Einrichtungen, Station und Zimmer.
-import { normal } from '../woerterbuecher/hilfen.ts';
 import { findeBildung } from './bildung.ts';
+import { Bereiche } from './bereiche.ts';
+import { findeTabellenfelder } from './tabelle.ts';
 import {
   GEMEINDE_INDEX,
   MEHRDEUTIGE_ORTE,
   W,
   esc,
   istKeinName,
+  normal,
   tokens,
   type Kandidat,
   type Schutz,
@@ -28,8 +30,8 @@ const KEINE_STRASSE = new Set(
   ].map(normal),
 );
 
-function add(aus: Kandidat[], typ: Kandidat['typ'], start: number, ende: number, regel: string, grund: string, prio: number, wortbasiert = false) {
-  aus.push({ typ, start, ende, regel, begruendung: grund, prio, wortbasiert });
+function add(aus: Kandidat[], typ: Kandidat['typ'], start: number, ende: number, regel: string, grund: string, prio: number, wortbasiert = false, stufe?: string) {
+  aus.push({ typ, start, ende, regel, begruendung: grund, prio, wortbasiert, ...(stufe ? { stufe } : {}) });
 }
 
 function adressen(text: string, aus: Kandidat[]) {
@@ -90,6 +92,9 @@ function adressen(text: string, aus: Kandidat[]) {
 const ORT_PRAEFIX = new Set(['bad', 'sankt', 'st.', 'bergisch', 'schwäbisch', 'frankfurt', 'halle', 'mülheim', 'freiburg', 'neustadt', 'villingen', 'rheda', 'markt', 'neu']);
 
 function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schutz[]) {
+  // Unter einem Tabellenkopf hat die Spalte Vorrang: eine Zahl in der Spalte "Personalnummer" ist keine Postleitzahl,
+  // das Wort in der Nachbarspalte kein Ort ("Personalnummer⇥Name⏎77123⇥Konrad Ulmenhof")
+  const andereSpalte = new Bereiche(findeTabellenfelder(text).filter((f) => !['PLZ', 'ORT', 'ADRESSE'].includes(f.typ)));
   const re = /(?<![\p{L}\p{N}.,/:-])(?:D\s?-?\s?)?(\d{5})(?!\d)[ \t]+([\p{L}][\p{L}.]*(?:-[\p{L}][\p{L}.]*)*)(?:[ \t]([\p{L}][\p{L}.]*(?:-[\p{L}]+)*))?(?:[ \t](?:an der|am|im|in der|ob der|vor der|a\.\s?d\.|a\.\s?M\.|\/)\s?[\p{L}][\p{L}.]*)?/gu;
   for (const m of text.matchAll(re)) {
     const ort1 = m[2].length > 4 ? m[2].replace(/\.$/, '') : m[2];
@@ -105,6 +110,7 @@ function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schut
     if (!m[3] || !ORT_PRAEFIX.has(n1)) ende = ortAnfang + ort1.length;
     else if (text[ende - 1] === '.') ende--;
     const plzStart = m.index + m[0].indexOf(m[1]);
+    if (andereSpalte.ueberlappt({ start: plzStart, ende: plzStart + 1 })) continue;
     // Abrechnungsziffer nach EBM ("03040 Zusatzpauschale"): weder Postleitzahl noch Ort
     if (ziffern.some((z) => z.start < plzStart + 5 && plzStart < z.ende)) continue;
     add(aus, 'PLZ', plzStart, plzStart + 5, 'plz', 'Fünfstellige Postleitzahl vor Ortsname', 74);
@@ -200,7 +206,7 @@ function gemeinden(text: string, aus: Kandidat[], orte: Set<string>) {
       if (g.mehrdeutig && !kontext) continue;
       // Einwortige eindeutige Namen: nicht, wenn sie zugleich Fach-/Allgemeinwort sind (Sicherheitsnetz)
       if (g.woerter.length === 1 && !kontext && istKeinName(t[i].text)) continue;
-      add(aus, 'ORT', t[i].start, ende, 'ort-gemeinde', g.mehrdeutig ? 'Gemeindename (amtliches Verzeichnis) mit Ortskontext' : 'Gemeindename (amtliches Gemeindeverzeichnis)', g.woerter.length > 1 ? 62 : kontext ? 61 : 57, true);
+      add(aus, 'ORT', t[i].start, ende, 'ort-gemeinde', g.mehrdeutig ? 'Gemeindename (amtliches Verzeichnis) mit Ortskontext' : 'Gemeindename (amtliches Gemeindeverzeichnis)', g.woerter.length > 1 ? 62 : kontext ? 61 : 57, true, g.mehrdeutig ? 'ort-gemeinde:mehrdeutig' : undefined);
       if (!g.mehrdeutig) orte.add(text.slice(t[i].start, ende));
       i += g.woerter.length - 1;
       break;

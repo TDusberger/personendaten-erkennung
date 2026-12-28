@@ -1,6 +1,7 @@
 // Personennamen: Erkennung über Kontext (Anrede, Titel, Rolle), Wörterbücher und Initialen;
 // anschließend Verfolgung jedes gefundenen Namens im ganzen Dokument mit Varianten.
-import type { ErsetzTyp } from '../typen.ts';
+import type { ErsetzTyp, Sicherheit } from '../typen.ts';
+import { sicherer, stufeVon } from './sicherheit.ts';
 import {
   W,
   abstand,
@@ -34,6 +35,31 @@ interface Ausloeser {
    * großgeschriebenen Wörtern oder einem Wort aus den Namenslisten ("Mieter Ottokar Wiesengrund", "Kundin Müller")
    */
   zweiWoerter?: boolean;
+  /** Typ im Kontext "allgemein" (siehe typAllgemein), wenn bekannt */
+  allgemein?: PersonTyp;
+}
+
+/**
+ * Typ einer Person im Kontext "allgemein" (Miet-, Schul-, Kunden-, Rechtssachen): Anrede, Namensfelder und allgemeine
+ * Rollen ergeben PERSON statt PATIENT; ARZT und PFLEGE nur bei eindeutigem Zusammenhang ("Dr. med.", "Ärztin",
+ * "Pflege:", "Pflegekraft"); Verwandtschaftswörter bleiben ANGEHOERIGER.
+ * wort: das Rollen-, Anrede- oder Etikettwort, das den Typ bestimmt hat; med: "Dr. med." (oder "dent.") in der Titelkette.
+ */
+export function typAllgemein(wort: string, a: { typ: PersonTyp; etikett?: boolean }, med = false): PersonTyp {
+  const w = wort.trim().toLowerCase().replace(/[.:]+$/, '');
+  switch (a.typ) {
+    case 'PATIENT':
+      return /^(?:patient(?:in|en)?|patient\/in|pat|patientenname)$/.test(w) ? 'PATIENT' : 'PERSON';
+    case 'ARZT':
+      if (/^(?:dr|prof|pd|priv\.-doz)$/.test(w)) return med ? 'ARZT' : 'PERSON';
+      return /^(?:kollegen?|kollegin|gez|freigegeben|assistenz|1\. assistenz|zuweiser(?:in)?|einsender(?:in)?|unterschrift arzt|narkose)$/.test(w) ? 'PERSON' : 'ARZT';
+    case 'PFLEGE':
+      if (/^(?:schwester|sr)$/.test(w)) return 'PERSON';
+      if (w === 'pflege') return a.etikett ? 'PFLEGE' : 'PERSON';
+      return 'PFLEGE';
+    default:
+      return a.typ;
+  }
 }
 
 const A = (typ: PersonTyp, staerke: number, extra: Partial<Ausloeser> = {}): Ausloeser => ({ typ, staerke, ...extra });
@@ -100,9 +126,16 @@ const AUSLOESER_RE = new RegExp(
   'giu',
 );
 
+const AUSLOESER_EINZELN = AUSLOESER.map(([w, a]) => [new RegExp(`^(?:${w})$`, 'iu'), a] as const);
+const AUSLOESER_GEMERKT = new Map<string, Ausloeser | null>();
 function bestimmeAusloeser(wort: string): Ausloeser | null {
-  for (const [w, a] of AUSLOESER) if (new RegExp(`^(?:${w})$`, 'iu').test(wort)) return a;
-  return null;
+  let a = AUSLOESER_GEMERKT.get(wort);
+  if (a === undefined) {
+    a = AUSLOESER_EINZELN.find(([re]) => re.test(wort))?.[1] ?? null;
+    if (AUSLOESER_GEMERKT.size >= 50_000) AUSLOESER_GEMERKT.clear();
+    AUSLOESER_GEMERKT.set(wort, a);
+  }
+  return a;
 }
 
 /** Rollen-, Anrede- oder Etikettwort ("Patient", "Tochter", "Name")? Steht neben Namen, ist selbst keiner. */
@@ -149,6 +182,8 @@ interface Erwaehnung {
   englischMoeglich?: boolean;
   /** Spaltenkopf bzw. Etikett der Tabellenzeile (nur innerhalb von ueberTabelle) */
   etikett?: string;
+  /** Schlüssel in der Sicherheitstabelle, wenn er von der Regel abweicht */
+  stufe?: string;
 }
 
 function wortTyp(w: string, kleinErlaubt: boolean, allgemeinErlaubt: boolean, grossErlaubt: boolean, nachVorname = false): 'name' | 'initial' | null {
@@ -378,6 +413,8 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
     if (/^fr$/i.test(m[1]) && /^\.?\s*\d/.test(text.slice(m.index + 2, m.index + 6))) continue;
     // "Schwester" mit Possessiv davor ist eine Angehörige
     let a: Ausloeser = { ...a0, etikett: a0.etikett || doppelpunkt };
+    /** Wort, das den Typ bestimmt (für den Kontext "allgemein") */
+    let wort = m[1];
     if (/^schwester$/i.test(m[1]) && /(?:seine|ihre|deren|dessen|die)\s+$/i.test(text.slice(Math.max(0, m.index - 8), m.index))) {
       a = { ...a, typ: 'ANGEHOERIGER' };
     }
@@ -404,8 +441,8 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
       }
       const at = bestimmeAusloeser(t[0].replace(/\.$/, ''));
       if (/^(herrn?|hr|frau|fr|dr|prof|pd|schwester|sr)\.?$/i.test(t[0])) anrede = true;
-      if (at && at.staerke > a.staerke) a = { ...at, etikett: a.etikett };
-      else if (at && at.staerke === a.staerke && a.staerke < 3) a = { ...at, etikett: a.etikett };
+      if (at && at.staerke > a.staerke) { a = { ...at, etikett: a.etikett }; wort = t[0]; }
+      else if (at && at.staerke === a.staerke && a.staerke < 3) { a = { ...at, etikett: a.etikett }; wort = t[0]; }
       p += ws[0].length + t[0].length;
       ketten++;
     }
@@ -423,11 +460,15 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
       if (!(echte.length >= 2 && echte.every((t) => istGross(t))) && !ausListe) continue;
     }
     const z = zerlege(n.teile, n.komma);
+    a = { ...a, allgemein: typAllgemein(wort, a, /(?:^|[\s.])(?:med|dent)\./i.test(text.slice(m.index, p))) };
+    // Sicherheit: Etikett sicher; Anrede/Titel oder ein Namensteil aus den Listen wahrscheinlich; sonst unsicher
+    const ausListe = n.teile.some((t) => !/^\p{Lu}\.$/u.test(t) && !istPartikel(t) && (W.vornamen.has(normal(t)) || W.nachnamen.has(normal(t))));
     aus.push({
       start: n.start,
       ende: n.ende,
       ...z,
       ausloeser: a,
+      stufe: a.etikett ? 'name-kontext:etikett' : anrede || ausListe ? 'name-kontext' : 'name-kontext:unbekannt',
       regel: 'name-kontext',
       grund: `Name nach „${m[0].trim()}“`,
       prio: 60,
@@ -597,6 +638,8 @@ function ueberWoerterbuch(text: string, toks: Token[], kleinText: boolean): Erwa
       ...z,
       ausloeser: A('PERSON', 0),
       regel: 'name-woerterbuch',
+      // Nachname aus der Liste: wahrscheinlich; unbekannter Nachname oder Vorname allein: unsicher
+      stufe: namen.length === 1 && !komma ? 'name-woerterbuch:vorname' : (z.nachname && W.nachnamen.has(normal(z.nachname))) ? 'name-woerterbuch' : 'name-woerterbuch:unbekannt',
       grund: ortsname ? 'Vorname aus Wörterbuch mit Nachnamen, der zugleich ein Ortsname ist' : komma ? 'Vorname aus Wörterbuch mit Nachname davor' : namen.length > 1 ? 'Vorname aus Wörterbuch mit folgendem Nachnamen' : 'Vorname aus Wörterbuch',
       // Nachname, der zugleich Ort ist ("Klara Birkenfeld"): der ganze Name ist eine Person, nicht Vorname und Ort
       prio: ortsname ? 64 : 45,
@@ -652,11 +695,20 @@ function ueberEmails(text: string): Erwaehnung[] {
 }
 
 /** Personenwerte aus Tabellenzeilen ("Patientin<TAB>Lena Krämer", Spalte "Operateur"): als Erwähnung, damit Verfolgung und gleicher Platzhalter greifen. */
+/** Typ einer Namensspalte im Kontext "allgemein": "Patient" bleibt PATIENT, "Name" wird PERSON, "Assistenz" PERSON */
+export function typAllgemeinSpalte(etikett: string, typ: PersonTyp): PersonTyp {
+  const w = etikett.trim().toLowerCase().replace(/[.:]+$/, '');
+  if (typ === 'PATIENT') return /^(?:patient(?:in)?|patient\/in|patientenname)$/.test(w) ? 'PATIENT' : 'PERSON';
+  if (typ === 'ARZT') return typAllgemein(w, { typ, etikett: true }, false);
+  return typ;
+}
+
 function ueberTabelle(text: string): Erwaehnung[] {
   const aus: Erwaehnung[] = [];
   for (const f of findeTabellenfelder(text)) {
     if (!['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON'].includes(f.typ)) continue;
-    const a = A(f.typ as PersonTyp, 3, { etikett: true });
+    const a = A(f.typ as PersonTyp, 3, { etikett: true, allgemein: typAllgemeinSpalte(f.etikett, f.typ as PersonTyp) });
+    const vermutet = f.vermutet ? ':vermutet' : '';
     // Titel am Anfang überspringen
     let p = f.start;
     for (;;) {
@@ -668,12 +720,12 @@ function ueberTabelle(text: string): Erwaehnung[] {
     // Spalte mit Personenkürzeln ("Hz", "Kürzel", "Visum"): ein Kürzel aus 2–4 Buchstaben ist eine Person
     const roh = text.slice(p, f.ende).trim();
     if (istKuerzelEtikett(f.etikett) && /^\p{Lu}[\p{Lu}\p{Ll}]{1,3}$/u.test(roh) && /^\p{Lu}\p{Lu}/u.test(roh)) {
-      aus.push({ start: p, ende: p + roh.length, vornamen: [], nachname: roh, ausloeser: a, regel: 'name-kuerzel', grund: `Personenkürzel in der Spalte „${f.etikett}“`, prio: 62, kuerzel: true });
+      aus.push({ start: p, ende: p + roh.length, vornamen: [], nachname: roh, ausloeser: a, regel: 'name-kuerzel', stufe: 'name-kuerzel' + vermutet, grund: `Personenkürzel in der Spalte „${f.etikett}“`, prio: 62, kuerzel: true });
       continue;
     }
     const n = leseName(text.slice(0, f.ende), p, a, 'aus', true);
     if (!n) continue;
-    aus.push({ start: n.start, ende: n.ende, ...zerlege(n.teile, n.komma), ausloeser: a, regel: 'name-tabelle', grund: `Name in einer Tabellenzeile nach „${f.etikett}“`, prio: 62, etikett: f.etikett });
+    aus.push({ start: n.start, ende: n.ende, ...zerlege(n.teile, n.komma), ausloeser: a, regel: 'name-tabelle', stufe: 'name-tabelle' + vermutet, grund: f.vermutet ? `Name in einer Tabellenzeile ohne Spaltenzuordnung, vermutlich „${f.etikett}“` : `Name in einer Tabellenzeile nach „${f.etikett}“`, prio: 62, etikett: f.etikett });
   }
   // Nachname und Vorname in getrennten Spalten derselben Zeile ("Birkenfeld;Klara") sind eine Person
   const zeile = (e: Erwaehnung) => text.lastIndexOf('\n', e.start - 1);
@@ -753,6 +805,39 @@ interface Entitaet {
   staerke: number;
   /** Personenkürzel dieser Person ("AB"), werden im ganzen Dokument verfolgt */
   kuerzel: Set<string>;
+  /**
+   * Typ im Kontext "allgemein": von der stärksten Erwähnung mit eindeutiger Rolle ("Dr. med.", "Ärztin", "Tochter");
+   * ohne eine solche PERSON (bzw. PERSONAL)
+   */
+  typAllg: PersonTyp;
+  /** Stärke der Erwähnung, die typAllg bestimmt hat (-1: keine eindeutige) */
+  staerkeAllg: number;
+  /** Sicherste Stufe unter den Erwähnungen (für verfolgte Namen) */
+  sicherheit: Sicherheit;
+}
+
+/** Eine Person aus früheren Stücken einer Sitzung (siehe erstelleSitzung) */
+export interface BekanntePerson {
+  nachname: string | null;
+  vornamen: string[];
+  typ: PersonTyp;
+  typAllg: PersonTyp;
+  staerkeAllg: number;
+  staerke: number;
+  kuerzel: string[];
+  sicherheit: Sicherheit;
+}
+
+/** Gedächtnis einer Sitzung für Namen: Person i hat den Entitätsschlüssel "person:<i+1>" */
+export interface NamenGedaechtnis {
+  personen: BekanntePerson[];
+}
+
+const allgVon = (a: Ausloeser): PersonTyp => a.allgemein ?? typAllgemein('', a);
+/** Typ im Kontext "allgemein" einer Person um eine Erwähnung ergänzen (eindeutige Rollen gehen vor) */
+function ergaenzeAllg(x: { typAllg: PersonTyp; staerkeAllg: number }, typ: PersonTyp, staerke: number): void {
+  const eindeutig = typ !== 'PERSON';
+  if (eindeutig && (x.staerkeAllg < 0 || staerke > x.staerkeAllg)) { x.typAllg = typ; x.staerkeAllg = staerke; }
 }
 
 /** Passt ein Kürzel zu den Initialen einer Person? "AB"/"AMB" (Initialen), "ABE"/"KMü" (Vorname + Anfang des Nachnamens). */
@@ -785,15 +870,33 @@ export function gleicherName(a: string, b: string): boolean {
   return na.length >= 5 && nb.length >= 5 && na[0] === nb[0] && abstand(na, nb, 1) <= 1;
 }
 
-function baueEntitaeten(erw: Erwaehnung[]): Map<Erwaehnung, Entitaet> {
-  const liste: Entitaet[] = [];
+function baueEntitaeten(erw: Erwaehnung[], bekannt: readonly BekanntePerson[] = []): { zuordnung: Map<Erwaehnung, Entitaet>; liste: Entitaet[] } {
+  // Personen aus früheren Stücken stehen vorn, mit ihren bisherigen Schlüsseln
+  const liste: Entitaet[] = bekannt.map((p, i) => ({ id: i + 1, nachname: p.nachname, vornamen: new Set(p.vornamen), typ: p.typ, typAllg: p.typAllg, staerkeAllg: p.staerkeAllg, staerke: p.staerke, kuerzel: new Set(p.kuerzel), sicherheit: p.sicherheit }));
   const zuordnung = new Map<Erwaehnung, Entitaet>();
   const sortiert = [...erw].sort((a, b) => Number(a.regel === NUR_VERFOLGEN) - Number(b.regel === NUR_VERFOLGEN) || (b.vornamen.length && b.nachname ? 1 : 0) - (a.vornamen.length && a.nachname ? 1 : 0) || a.start - b.start);
+  // Personen nach den Löschformen ihrer Nach- und Vornamen: gleicherName() verlangt Gleichheit oder höchstens ein
+  // Zeichen Abstand, beide teilen eine Löschform – so wird nicht jede Erwähnung mit allen Personen verglichen
+  // (Reihenfolge wie in der Liste)
+  const nachIdx = new Map<string, Entitaet[]>(), vorIdx = new Map<string, Entitaet[]>();
+  const merke = (idx: Map<string, Entitaet[]>, n: string, x: Entitaet) => {
+    for (const f of new Set(loeschformen(normal(n)))) {
+      const l = idx.get(f);
+      if (!l) idx.set(f, [x]);
+      else if (!l.includes(x)) l.push(x);
+    }
+  };
+  const aus = (idx: Map<string, Entitaet[]>, namen: Iterable<string>) =>
+    [...new Set([...namen].flatMap((n) => loeschformen(normal(n)).flatMap((f) => idx.get(f) ?? [])))].sort((a, b) => a.id - b.id);
+  for (const x of liste) {
+    if (x.nachname) merke(nachIdx, x.nachname, x);
+    for (const v of x.vornamen) merke(vorIdx, v, x);
+  }
   for (const e of sortiert) {
     if (e.kuerzel) continue; // Kürzel werden nach allen Namen zugeordnet (s. u.)
     let ziel: Entitaet | undefined;
     if (e.nachname) {
-      const kandidaten = liste.filter((x) => x.nachname && gleicherName(x.nachname, e.nachname!));
+      const kandidaten = aus(nachIdx, [e.nachname]).filter((x) => x.nachname && gleicherName(x.nachname, e.nachname!));
       if (e.vornamen.length) {
         ziel = kandidaten.find((x) => x.vornamen.size === 0 || e.vornamen.some((v) => [...x.vornamen].some((w) => gleicherName(v, w))));
       } else {
@@ -805,17 +908,20 @@ function baueEntitaeten(erw: Erwaehnung[]): Map<Erwaehnung, Entitaet> {
         if (passend.length === 1) ziel = passend[0];
       }
       // Kürzel/Nachname könnte auch ein bekannter Vorname sein ("Walter")
-      if (!ziel && !e.vornamen.length) ziel = liste.find((x) => [...x.vornamen].some((v) => gleicherName(v, e.nachname!)));
+      if (!ziel && !e.vornamen.length) ziel = aus(vorIdx, [e.nachname]).find((x) => [...x.vornamen].some((v) => gleicherName(v, e.nachname!)));
     } else if (e.vornamen.length) {
-      ziel = liste.find((x) => e.vornamen.some((v) => [...x.vornamen].some((w) => gleicherName(v, w))));
-      if (!ziel) ziel = liste.find((x) => x.nachname && e.vornamen.some((v) => gleicherName(v, x.nachname!)));
+      ziel = aus(vorIdx, e.vornamen).find((x) => e.vornamen.some((v) => [...x.vornamen].some((w) => gleicherName(v, w))));
+      if (!ziel) ziel = aus(nachIdx, e.vornamen).find((x) => x.nachname && e.vornamen.some((v) => gleicherName(v, x.nachname!)));
     }
     if (!ziel) {
-      ziel = { id: liste.length + 1, nachname: e.nachname, vornamen: new Set(e.vornamen), typ: e.ausloeser.typ, staerke: e.ausloeser.staerke, kuerzel: new Set() };
+      ziel = { id: liste.length + 1, nachname: e.nachname, vornamen: new Set(e.vornamen), typ: e.ausloeser.typ, typAllg: allgVon(e.ausloeser), staerkeAllg: allgVon(e.ausloeser) === 'PERSON' ? -1 : e.ausloeser.staerke, staerke: e.ausloeser.staerke, kuerzel: new Set(), sicherheit: 'unsicher' };
       liste.push(ziel);
+      if (ziel.nachname) merke(nachIdx, ziel.nachname, ziel);
+      for (const v of ziel.vornamen) merke(vorIdx, v, ziel);
     } else {
-      e.vornamen.forEach((v) => ziel!.vornamen.add(v));
-      if (!ziel.nachname && e.nachname) ziel.nachname = e.nachname;
+      e.vornamen.forEach((v) => { ziel!.vornamen.add(v); merke(vorIdx, v, ziel!); });
+      ergaenzeAllg(ziel, allgVon(e.ausloeser), e.ausloeser.staerke);
+      if (!ziel.nachname && e.nachname) { ziel.nachname = e.nachname; merke(nachIdx, e.nachname, ziel); }
       if (e.ausloeser.staerke > ziel.staerke) {
         ziel.typ = e.ausloeser.typ;
         ziel.staerke = e.ausloeser.staerke;
@@ -825,22 +931,25 @@ function baueEntitaeten(erw: Erwaehnung[]): Map<Erwaehnung, Entitaet> {
   }
   // Absicherung: Enthält ein Name einen anderen bereits erkannten Namen (mind. zwei Wörter) vollständig,
   // ist es dieselbe Person ("Lena Müller" in "Lena Müller Geburtsdatum").
-  const woerter = (x: Entitaet) => [...x.vornamen, ...(x.nachname ? [x.nachname] : [])].map(normal);
+  const woerter = new Map(liste.map((x) => [x, [...x.vornamen, ...(x.nachname ? [x.nachname] : [])].map(normal)]));
+  const jeWort = new Map<string, Entitaet[]>();
+  for (const x of liste) for (const w of new Set(woerter.get(x))) { const l = jeWort.get(w); if (l) l.push(x); else jeWort.set(w, [x]); }
   for (const a of liste) {
-    const wa = woerter(a);
+    const wa = woerter.get(a)!;
     if (wa.length < 2) continue;
-    for (const b of liste) {
+    for (const b of jeWort.get(wa[0]) ?? []) {
       if (a === b) continue;
-      const wb = woerter(b);
+      const wb = woerter.get(b)!;
       if (wb.length < wa.length || !wa.every((w) => wb.includes(w))) continue;
       // Es bleibt der enthaltene (kürzere) Name – überschüssige Wörter werden nicht verfolgt; die Rolle der stärkeren Erwähnung gilt.
       if (b.staerke > a.staerke) { a.typ = b.typ; a.staerke = b.staerke; }
+      ergaenzeAllg(a, b.typAllg, b.staerkeAllg);
       for (const [e, z] of zuordnung) if (z === b) zuordnung.set(e, a);
     }
   }
   // Personenkürzel: zur Person mit passenden Initialen (nur wenn eindeutig), sonst eigene Entität PERSONAL.
   // Die Rolle der Person bleibt (ein Kürzel in der Spalte "Hz" macht aus der Ärztin keine Hilfskraft).
-  const personen = () => [...new Set(zuordnung.values())];
+  const personen = () => [...new Set([...liste.slice(0, bekannt.length), ...zuordnung.values()])];
   const eigene = new Map<string, Entitaet>();
   for (const e of sortiert.filter((x) => x.kuerzel)) {
     const k = e.nachname!;
@@ -852,7 +961,8 @@ function baueEntitaeten(erw: Erwaehnung[]): Map<Erwaehnung, Entitaet> {
     if (!ziel) {
       ziel = eigene.get(k);
       if (!ziel) {
-        ziel = { id: liste.length + 1, nachname: null, vornamen: new Set(), typ: e.regel === 'name-handzeichen' ? e.ausloeser.typ : 'PERSONAL', staerke: 0, kuerzel: new Set() };
+        const hz = e.regel === 'name-handzeichen';
+        ziel = { id: liste.length + 1, nachname: null, vornamen: new Set(), typ: hz ? e.ausloeser.typ : 'PERSONAL', typAllg: hz ? allgVon(e.ausloeser) : 'PERSONAL', staerkeAllg: 0, staerke: 0, kuerzel: new Set(), sicherheit: 'unsicher' };
         liste.push(ziel);
         eigene.set(k, ziel);
       }
@@ -860,18 +970,95 @@ function baueEntitaeten(erw: Erwaehnung[]): Map<Erwaehnung, Entitaet> {
     ziel.kuerzel.add(k);
     zuordnung.set(e, ziel);
   }
-  return zuordnung;
+  // Sicherste Erwähnung je Person (Namen nur aus E-Mail-Adressen: wahrscheinlich)
+  for (const [e, z] of zuordnung) z.sicherheit = sicherer(z.sicherheit, e.regel === NUR_VERFOLGEN ? 'wahrscheinlich' : stufeVon(e.stufe ?? e.regel));
+  return { zuordnung, liste };
 }
 
 // ------------------------------------------------------------------ Verfolgung
 
-function verfolge(text: string, toks: Token[], entitaeten: Entitaet[]): { e: Entitaet; start: number; ende: number; grund: string }[] {
-  const aus: { e: Entitaet; start: number; ende: number; grund: string }[] = [];
+/** Die Zeichenkette selbst und alle Formen mit einem gelöschten Zeichen: Wörter mit Abstand ≤ 1 teilen eine davon. */
+function loeschformen(s: string): string[] {
+  const aus = [s];
+  for (let i = 0; i < s.length; i++) aus.push(s.slice(0, i) + s.slice(i + 1));
+  return aus;
+}
+
+/**
+ * Verzeichnis der Wörter eines Textes: normalisierte Form je Wort einmal berechnet, Wörter nach genauer Schreibweise,
+ * normalisierter Form und Löschformen auffindbar – damit die Verfolgung nicht für jede Person jedes Wort des Textes
+ * durchgeht (sonst wächst die Laufzeit mit dem Quadrat der Textlänge).
+ */
+class Wortverzeichnis {
+  readonly n: string[];
+  private readonly genau = new Map<string, number[]>();
+  private readonly norm = new Map<string, number[]>();
+  /** Löschform → normalisierte Formen im Text (erst bei Bedarf aufgebaut) */
+  private loesch: Map<string, string[]> | undefined;
+  constructor(toks: Token[]) {
+    this.n = toks.map((t) => normal(t.text));
+    const dazu = (m: Map<string, number[]>, k: string, i: number) => { const l = m.get(k); if (l) l.push(i); else m.set(k, [i]); };
+    toks.forEach((t, i) => {
+      dazu(this.genau, t.text, i);
+      dazu(this.norm, this.n[i], i);
+    });
+  }
+  /** Wörter mit genau dieser Schreibweise (aufsteigend) */
+  gleich(text: string): readonly number[] {
+    return this.genau.get(text) ?? [];
+  }
+  /** Alle Wörter, die zur normalisierten Form nv passen können: gleich, Genitiv, ein Zeichen Abstand (aufsteigend) */
+  kandidaten(nv: string): number[] {
+    const formen = new Set([nv, nv + 's', nv + "'s", nv + '’s']);
+    if (nv.length >= 5) {
+      if (!this.loesch) {
+        this.loesch = new Map();
+        for (const f of this.norm.keys()) {
+          if (f.length < 3) continue;
+          for (const l of new Set(loeschformen(f))) { const x = this.loesch.get(l); if (x) x.push(f); else this.loesch.set(l, [f]); }
+        }
+      }
+      for (const l of loeschformen(nv)) for (const f of this.loesch.get(l) ?? []) formen.add(f);
+    }
+    return [...formen].flatMap((f) => this.norm.get(f) ?? []).sort((a, b) => a - b);
+  }
+}
+
+type Verfolgt = { e: Entitaet; start: number; ende: number; grund: string };
+type Stelle = { start: number; ende: number; grund: string };
+
+/**
+ * Bekannte Personen im ganzen Text wiederfinden.
+ *
+ * nurErste: Liefert dieselbe Stelle mit demselben Typ nur für die erste Person (in der Reihenfolge der Liste). Die
+ * Erkennung nimmt bei gleicher Stelle, Regel und Priorität ohnehin die erste; die übrigen kämen nie zum Zug. Ohne diese
+ * Kürzung wüchse die Zahl der Kandidaten mit Personen × Vorkommen (viele Personen mit demselben Vornamen).
+ */
+function verfolge(text: string, toks: Token[], entitaeten: Entitaet[], nurErste = false): Verfolgt[] {
+  const aus: Verfolgt[] = [];
+  const vz = new Wortverzeichnis(toks);
+  const gesehen = new Set<string>();
+  /** nurErste: Listen (zwischengespeicherte Varianten), die schon mit diesem Typ gemeldet sind – alle Stellen darin wären doppelt */
+  const gemeldet = new Map<Stelle[], Set<ErsetzTyp>>();
+  const melde = (e: Entitaet, x: Stelle) => {
+    if (nurErste) {
+      const k = `${x.start}|${x.ende}|${e.typ}`;
+      if (gesehen.has(k)) return;
+      gesehen.add(k);
+    }
+    aus.push({ e, start: x.start, ende: x.ende, grund: x.grund });
+  };
+  // Treffer einer Namensvariante: hängen nur von der Variante ab (außer bei Sachwort-Namen, s. u.) – einmal berechnet
+  const jeVariante = new Map<string, Stelle[]>();
+  /** Stellen jeder Person in der Reihenfolge, in der sie gefunden wurden */
+  const jePerson = new Map<Entitaet, Stelle[][]>();
   for (const e of entitaeten) {
+    const eigene: Stelle[][] = [];
+    jePerson.set(e, eigene);
     // Kürzel: genau gleiche Schreibweise, nicht wenn es zugleich eine medizinische Abkürzung ist
     for (const k of e.kuerzel) {
       if (W.abk.has(normal(k)) || W.labor.has(normal(k)) || W.medizin.has(normal(k))) continue;
-      for (const t of toks) if (t.text === k) aus.push({ e, start: t.start, ende: t.ende, grund: `Kürzel „${k}“` });
+      eigene.push(vz.gleich(k).map((i) => ({ start: toks[i].start, ende: toks[i].ende, grund: `Kürzel „${k}“` })));
     }
     const varianten = new Set<string>();
     if (e.nachname && e.nachname.length >= 3 && !/^\p{Lu}\.$/u.test(e.nachname)) {
@@ -880,65 +1067,115 @@ function verfolge(text: string, toks: Token[], entitaeten: Entitaet[]): { e: Ent
     }
     for (const v of e.vornamen) if (v.length >= 3) varianten.add(v);
     for (const v of varianten) {
-      const nv = normal(v);
-      const mehrdeutig = W.nachnamenMehrdeutig.has(nv) || W.allgemein.has(nv) || W.vornamenMehrdeutig.has(nv) || W.haeufig.has(nv);
       // Name, der zugleich ein gewöhnliches Wort oder Fachwort ist und in keiner Namensliste steht ("Dr. Probe"):
-      // nur mit Anrede/Titel, Initiale oder angrenzendem anderen Namensteil verfolgen
+      // nur mit Anrede/Titel, Initiale oder angrenzendem anderen Namensteil verfolgen – hängt von der Person ab
       const sachwort = siehtWieSachwortAus(v);
-      const andere = [...varianten].filter((x) => normal(x) !== nv).map(normal);
-      for (const t of toks) {
-        const nt = normal(t.text);
-        let treffer = '';
-        if (nt === nv) treffer = 'gleicher Name';
-        else if ((nt === nv + 's' || nt === nv + "'s" || nt === nv + '’s') && istGross(t.text)) treffer = 'Genitiv';
-        else if (nv.length >= 5 && t.text.length >= 4 && nt[0] === nv[0] && abstand(nt, nv, 1) <= 1) {
-          if (istKeinName(t.text)) continue;
-          const imWB = W.nachnamen.has(nt) || W.vornamen.has(nt);
-          const mitAnrede = /(?:herrn?|hr|frau|fr|dr|prof|pat|schwester|sr)\.?\s+$/i.test(text.slice(Math.max(0, t.start - 10), t.start));
-          if (!imWB && !mitAnrede) continue;
-          treffer = 'Schreibvariante (Tippfehler)';
-        }
-        if (!treffer) continue;
-        if (istKlein(t.text) && (W.funktion.has(nt) || W.allgemein.has(nt))) continue;
-        if (mehrdeutig && ARTIKEL_DAVOR.test(text.slice(Math.max(0, t.start - 14), t.start))) continue;
-        if (mehrdeutig && istKlein(t.text)) continue;
-        if (sachwort) {
-          const davor = text.slice(Math.max(0, t.start - 40), t.start);
-          const mitTitel = /(?:herrn?|hr|frau|fr|dr|prof|pd|schwester|sr|med)\.?[ \t]+$/i.test(davor) || /(?<![\p{L}])\p{Lu}\.[ \t]?$/u.test(davor);
-          const vorWort = /(\p{L}+)[ \t]$/u.exec(davor)?.[1];
-          const nachWort = /^[ \t](\p{L}+)/u.exec(text.slice(t.ende, t.ende + 40))?.[1];
-          const nachbar = [vorWort, nachWort].some((x) => x !== undefined && andere.includes(normal(x)));
-          if (!mitTitel && !nachbar) continue;
-        }
-        // Initiale direkt davor einschließen
-        let start = t.start;
-        const vor = /(?<![\p{L}.])\p{Lu}\.[ \t]?$/u.exec(text.slice(Math.max(0, t.start - 4), t.start));
-        if (vor) start = t.start - vor[0].length;
-        aus.push({ e, start, ende: t.ende, grund: `${treffer}: „${v}“` });
+      let stellen = sachwort ? undefined : jeVariante.get(v);
+      if (!stellen) {
+        stellen = stellenVon(text, toks, vz, v, sachwort ? [...varianten].filter((x) => normal(x) !== normal(v)).map(normal) : null);
+        if (!sachwort) jeVariante.set(v, stellen);
       }
+      eigene.push(stellen);
+    }
+    for (const l of eigene) {
+      if (nurErste) {
+        const typen = gemeldet.get(l) ?? new Set<ErsetzTyp>();
+        if (typen.has(e.typ)) continue;
+        typen.add(e.typ);
+        gemeldet.set(l, typen);
+      }
+      for (const x of l) melde(e, x);
     }
   }
   // Vor- und Nachname derselben Person nebeneinander sind eine Stelle ("Merlind Osterkamp", "Osterkamp, Merlind")
+  // Ein Paar enthält immer eine Stelle des Nachnamens; es genügen die Stellen in deren Nähe (sonst wüchse der Aufwand mit
+  // Personen × Vorkommen eines häufigen Vornamens). Das Ergebnis ist dasselbe wie mit allen Stellen der Person, solange
+  // kein Wort länger als NAEHE Zeichen ist.
+  const NAEHE = 400;
+  const nachText = new Map<Stelle[], Map<string, Stelle[]>>();
+  const jeText = (l: Stelle[]) => {
+    let m = nachText.get(l);
+    if (!m) {
+      m = new Map();
+      for (const x of l) { const k = normal(text.slice(x.start, x.ende)); const y = m.get(k); if (y) y.push(x); else m.set(k, [x]); }
+      nachText.set(l, m);
+    }
+    return m;
+  };
+  /** Erste Stelle einer nach start sortierten Liste mit start >= s */
+  const ab = (l: Stelle[], s: number) => { let lo = 0, hi = l.length; while (lo < hi) { const m = (lo + hi) >> 1; if (l[m].start < s) lo = m + 1; else hi = m; } return lo; };
   for (const e of entitaeten) {
-    const eigene = aus.filter((x) => x.e === e).sort((a, b) => a.start - b.start);
-    const teil = (x: { start: number; ende: number }) => (e.nachname && normal(text.slice(x.start, x.ende)) === normal(e.nachname) ? 'n' : 'v');
+    if (!e.nachname) continue;
+    const nn = normal(e.nachname);
+    const listen = jePerson.get(e)!;
+    const fenster: [number, number][] = [];
+    for (const l of listen) for (const x of jeText(l).get(nn) ?? []) fenster.push([x.start - NAEHE, x.ende + NAEHE]);
+    if (!fenster.length) continue;
+    fenster.sort((a, b) => a[0] - b[0]);
+    const vereint: [number, number][] = [];
+    for (const f of fenster) { const z = vereint[vereint.length - 1]; if (z && f[0] <= z[1]) z[1] = Math.max(z[1], f[1]); else vereint.push([f[0], f[1]]); }
+    const nah: Stelle[] = [];
+    for (const l of listen) {
+      for (const [von, bis] of vereint) for (let i = ab(l, von); i < l.length && l[i].start <= bis; i++) nah.push(l[i]);
+    }
+    const eigene = nah.sort((a, b) => a.start - b.start);
+    const teil = (x: { start: number; ende: number }) => (normal(text.slice(x.start, x.ende)) === nn ? 'n' : 'v');
     for (let i = 1; i < eigene.length; i++) {
       const [a, b] = [eigene[i - 1], eigene[i]];
-      if (/^,? $/.test(text.slice(a.ende, b.start)) && teil(a) !== teil(b)) aus.push({ e, start: a.start, ende: b.ende, grund: `gleicher Name: „${text.slice(a.start, b.ende)}“` });
+      if (/^,? $/.test(text.slice(a.ende, b.start)) && teil(a) !== teil(b)) melde(e, { start: a.start, ende: b.ende, grund: `gleicher Name: „${text.slice(a.start, b.ende)}“` });
     }
+  }
+  return aus;
+}
+
+/** Stellen einer Namensvariante v im Text; andere: die übrigen Namensteile der Person, nur bei Sachwort-Namen nötig */
+function stellenVon(text: string, toks: Token[], vz: Wortverzeichnis, v: string, andere: string[] | null): Stelle[] {
+  const aus: Stelle[] = [];
+  const nv = normal(v);
+  const mehrdeutig = W.nachnamenMehrdeutig.has(nv) || W.allgemein.has(nv) || W.vornamenMehrdeutig.has(nv) || W.haeufig.has(nv);
+  for (const i of vz.kandidaten(nv)) {
+    const t = toks[i];
+    const nt = vz.n[i];
+    let treffer = '';
+    if (nt === nv) treffer = 'gleicher Name';
+    else if ((nt === nv + 's' || nt === nv + "'s" || nt === nv + '’s') && istGross(t.text)) treffer = 'Genitiv';
+    else if (nv.length >= 5 && t.text.length >= 4 && nt[0] === nv[0] && abstand(nt, nv, 1) <= 1) {
+      if (istKeinName(t.text)) continue;
+      const imWB = W.nachnamen.has(nt) || W.vornamen.has(nt);
+      const mitAnrede = /(?:herrn?|hr|frau|fr|dr|prof|pat|schwester|sr)\.?\s+$/i.test(text.slice(Math.max(0, t.start - 10), t.start));
+      if (!imWB && !mitAnrede) continue;
+      treffer = 'Schreibvariante (Tippfehler)';
+    }
+    if (!treffer) continue;
+    if (istKlein(t.text) && (W.funktion.has(nt) || W.allgemein.has(nt))) continue;
+    if (mehrdeutig && ARTIKEL_DAVOR.test(text.slice(Math.max(0, t.start - 14), t.start))) continue;
+    if (mehrdeutig && istKlein(t.text)) continue;
+    if (andere) {
+      const davor = text.slice(Math.max(0, t.start - 40), t.start);
+      const mitTitel = /(?:herrn?|hr|frau|fr|dr|prof|pd|schwester|sr|med)\.?[ \t]+$/i.test(davor) || /(?<![\p{L}])\p{Lu}\.[ \t]?$/u.test(davor);
+      const vorWort = /(\p{L}+)[ \t]$/u.exec(davor)?.[1];
+      const nachWort = /^[ \t](\p{L}+)/u.exec(text.slice(t.ende, t.ende + 40))?.[1];
+      const nachbar = [vorWort, nachWort].some((x) => x !== undefined && andere.includes(normal(x)));
+      if (!mitTitel && !nachbar) continue;
+    }
+    // Initiale direkt davor einschließen
+    let start = t.start;
+    const vor = /(?<![\p{L}.])\p{Lu}\.[ \t]?$/u.exec(text.slice(Math.max(0, t.start - 4), t.start));
+    if (vor) start = t.start - vor[0].length;
+    aus.push({ start, ende: t.ende, grund: `${treffer}: „${v}“` });
   }
   return aus;
 }
 
 /** Bekannte Personen in einem anderen Text verfolgen (gemeinsame Zuordnung einer Unterhaltung) */
 export function verfolgeNamen(text: string, personen: { schluessel: string; typ: ErsetzTyp; nachname: string | null; vornamen: string[] }[]): { schluessel: string; typ: ErsetzTyp; start: number; ende: number }[] {
-  const liste = personen.map((p, i): Entitaet => ({ id: i, nachname: p.nachname, vornamen: new Set(p.vornamen), typ: p.typ as Entitaet['typ'], staerke: 0, kuerzel: new Set() }));
+  const liste = personen.map((p, i): Entitaet => ({ id: i, nachname: p.nachname, vornamen: new Set(p.vornamen), typ: p.typ as Entitaet['typ'], typAllg: p.typ as Entitaet['typ'], staerkeAllg: 0, staerke: 0, kuerzel: new Set(), sicherheit: 'unsicher' }));
   return verfolge(text, tokens(text), liste).map((t) => ({ schluessel: personen[t.e.id].schluessel, typ: t.e.typ, start: t.start, ende: t.ende }));
 }
 
 // ------------------------------------------------------------------ Einstieg
 
-export function findeNamen(text: string, kleinschreibText: boolean): Kandidat[] {
+export function findeNamen(text: string, kleinschreibText: boolean, gedaechtnis?: NamenGedaechtnis): Kandidat[] {
   const toks = tokens(text);
   const alle = [
     ...ueberAusloeser(text, kleinschreibText),
@@ -953,13 +1190,18 @@ export function findeNamen(text: string, kleinschreibText: boolean): Kandidat[] 
   const wendungen = inWendungen(text, alle);
   const erw = alle.filter((e) => !wendungen.has(e) && !istEnglischeBezeichnung(text, e, alle));
   erw.push(...ueberKlammerKuerzel(text, erw));
-  const zuordnung = baueEntitaeten(erw);
-  const entitaeten = [...new Set(zuordnung.values())];
+  const bekannt = gedaechtnis?.personen ?? [];
+  const { zuordnung, liste } = baueEntitaeten(erw, bekannt);
+  // In einer Sitzung werden auch die Personen aus früheren Stücken verfolgt
+  const entitaeten = [...new Set([...liste.slice(0, bekannt.length), ...zuordnung.values()])];
+  if (gedaechtnis) {
+    gedaechtnis.personen = liste.map((x) => ({ nachname: x.nachname, vornamen: [...x.vornamen], typ: x.typ, typAllg: x.typAllg, staerkeAllg: x.staerkeAllg, staerke: x.staerke, kuerzel: [...x.kuerzel], sicherheit: x.sicherheit }));
+  }
   const aus: Kandidat[] = [];
   for (const [e, ent] of zuordnung) {
     if (e.regel === NUR_VERFOLGEN) continue;
     aus.push({
-      typ: ent.typ, start: e.start, ende: e.ende, regel: e.regel, begruendung: e.grund, prio: e.prio,
+      typ: ent.typ, typAllgemein: ent.typAllg, stufe: e.stufe, start: e.start, ende: e.ende, regel: e.regel, begruendung: e.grund, prio: e.prio,
       // Kürzel aus einer Kürzel-Spalte oder in Klammern hinter dem Namen: Kontext eindeutig, auch wenn das Kürzel
       // zugleich eine Abkürzung ist ("LH")
       entitaet: `person:${ent.id}`, wortbasiert: !e.kuerzel,
@@ -974,9 +1216,9 @@ export function findeNamen(text: string, kleinschreibText: boolean): Kandidat[] 
     const ende = e.ende + m[0].length;
     aus.push({ typ: 'PATIENTENNUMMER', start: ende - m[1].length, ende, regel: 'nummer-nach-name', begruendung: 'Nummer nach dem Namen (Etikett, Armband)', prio: 30 });
   }
-  for (const v of verfolge(text, toks, entitaeten)) {
+  for (const v of verfolge(text, toks, entitaeten, true)) {
     aus.push({
-      typ: v.e.typ, start: v.start, ende: v.ende, regel: 'name-verfolgt', begruendung: `Im Dokument bereits als Name erkannt (${v.grund})`,
+      typ: v.e.typ, typAllgemein: v.e.typAllg, sicherheit: v.e.sicherheit, start: v.start, ende: v.ende, regel: 'name-verfolgt', begruendung: `Im Dokument bereits als Name erkannt (${v.grund})`,
       prio: 40, entitaet: `person:${v.e.id}`, wortbasiert: true,
     });
   }

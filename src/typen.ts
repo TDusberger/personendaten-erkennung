@@ -54,6 +54,15 @@ export const ERSETZ_TYPEN = [
 
 export type ErsetzTyp = (typeof ERSETZ_TYPEN)[number];
 
+/**
+ * Wie sicher ein Fund eine Personenangabe ist (seit 1.4.0), festgelegt je Regel (Tabelle in src/stufe1/sicherheit.ts):
+ * - sicher: Prüfziffer stimmt, Feld mit Etikett oder Spaltenkopf, E-Mail, Telefon im Muster
+ * - wahrscheinlich: Wortliste und Zusammenhang (Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer)
+ * - unsicher: Zusammenhang ohne Wortliste, mehrdeutige Gemeinden und Namen, allgemeine Nummern
+ */
+export type Sicherheit = 'sicher' | 'wahrscheinlich' | 'unsicher';
+export const SICHERHEITEN: readonly Sicherheit[] = ['sicher', 'wahrscheinlich', 'unsicher'];
+
 /** Ein Fund einer Erkennungsstufe. start/ende sind JavaScript-String-Indizes (UTF-16), ende exklusiv. */
 export interface Fund {
   typ: ErsetzTyp;
@@ -67,4 +76,6 @@ export interface Fund {
   begruendung: string;
   /** Schlüssel der Entität: gleiche Entität → gleicher Platzhalter */
   entitaet?: string;
+  /** Sicherheitsstufe (seit 1.4.0; Stufe 1 setzt sie immer, Funde aus anderen Quellen können sie weglassen) */
+  sicherheit?: Sicherheit;
 }

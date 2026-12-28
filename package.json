@@ -1,6 +1,6 @@
 {
   "name": "personendaten-erkennung",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "description": "Regelbasierte Erkennung personenbezogener Angaben in deutschen (medizinischen) Texten. Läuft vollständig lokal, ohne Netz und ohne Sprachmodell.",
   "type": "module",
   "license": "SEE LICENSE IN LIZENZEN.md",
@@ -40,6 +40,7 @@
     "prepare": "npm run build",
     "typecheck": "tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts",
+    "laufzeit": "node scripts/laufzeit.ts",
     "lizenzen:schreiben": "node scripts/schreibe-lizenzen.ts",
     "woerterbuecher:erzeugen": "node scripts/erzeuge-woerterbuecher.ts",
     "fachwoerter:erzeugen": "node scripts/erzeuge-fachwoerter.ts",

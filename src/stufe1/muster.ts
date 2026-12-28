@@ -442,10 +442,45 @@ function aktenzeichen(text: string, aus: Ausgabe) {
 
 /** Alle gefundenen Kennnummern im ganzen Dokument verfolgen (z. B. in URLs, Verwendungszwecken). */
 function verfolgeWerte(text: string, aus: Ausgabe, werte: Map<string, ErsetzTyp>) {
+  // Werte, die mit einem Buchstaben oder einer Ziffer beginnen, können nur an einem Wortanfang stehen: Wortanfänge
+  // einmal nach ihrem ersten Wort ablegen, statt den ganzen Text für jeden Wert neu zu durchsuchen
+  const ANFANG = /^[\p{L}\p{N}]+/u;
+  // Das erste Wort eines Werts ist im Text ein ganzes Wort ("AB-12" beginnt mit dem Wort "AB"). Je erstem Wort werden
+  // dessen Stellen einmal durchgegangen und alle Werte mit diesem Anfang auf einmal geprüft.
+  const gruppen = new Map<string, Set<string>>();
+  for (const wert of werte.keys()) {
+    const erstes = ANFANG.exec(wert)?.[0];
+    if (erstes) gruppen.set(erstes, (gruppen.get(erstes) ?? new Set()).add(wert));
+  }
+  const stellen = new Map<string, number[]>();
+  if (gruppen.size) {
+    const anfaenge = new Map<string, number[]>();
+    for (const m of text.matchAll(/(?<![\p{L}\p{N}])[\p{L}\p{N}]+/gu)) if (gruppen.has(m[0])) { const l = anfaenge.get(m[0]); if (l) l.push(m.index); else anfaenge.set(m[0], [m.index]); }
+    const wortzeichen = /^[\p{L}\p{N}]/u;
+    for (const [erstes, gruppe] of gruppen) {
+      const laengen = [...new Set([...gruppe].map((w) => w.length))];
+      for (const i of anfaenge.get(erstes) ?? []) {
+        for (const l of laengen) {
+          const s = text.slice(i, i + l);
+          if (!gruppe.has(s) || wortzeichen.test(text.slice(i + l, i + l + 2))) continue;
+          const liste = stellen.get(s);
+          // Treffer eines Werts überschneiden sich nicht (wie bei matchAll)
+          if (!liste) stellen.set(s, [i]);
+          else if (i >= liste[liste.length - 1] + l) liste.push(i);
+        }
+      }
+    }
+  }
   for (const [wert, typ] of werte) {
-    const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc(wert)}(?![\\p{L}\\p{N}])`, 'gu');
-    for (const m of text.matchAll(re)) {
-      aus.push(k(typ, m.index, m.index + wert.length, 'nummer-verfolgt', `Gleiche Nummer wie an anderer Stelle (${typ})`, 91));
+    let treffer: number[];
+    if (ANFANG.test(wert)) {
+      treffer = stellen.get(wert) ?? [];
+    } else {
+      const re = new RegExp(`(?<![\\p{L}\\p{N}])${esc(wert)}(?![\\p{L}\\p{N}])`, 'gu');
+      treffer = [...text.matchAll(re)].map((m) => m.index);
+    }
+    for (const i of treffer) {
+      aus.push(k(typ, i, i + wert.length, 'nummer-verfolgt', `Gleiche Nummer wie an anderer Stelle (${typ})`, 91));
     }
   }
 }
@@ -529,7 +564,12 @@ function krankenkassen(text: string, aus: Ausgabe) {
 
 // ---------------------------------------------------------------- Einstieg
 
-export function findeMuster(text: string): Kandidat[] {
+/** Gedächtnis einer Sitzung für Nummern: Werte mit Etikett aus früheren Stücken werden auch hier verfolgt */
+export interface WerteGedaechtnis {
+  werte: Map<string, ErsetzTyp>;
+}
+
+export function findeMuster(text: string, gedaechtnis?: WerteGedaechtnis): Kandidat[] {
   const aus: Kandidat[] = [];
   iban(text, aus);
   kvnr(text, aus);
@@ -543,7 +583,7 @@ export function findeMuster(text: string): Kandidat[] {
   ipAdressen(text, aus);
   rechnernamen(text, aus);
   kennzeichen(text, aus);
-  const werte = new Map<string, ErsetzTyp>();
+  const werte = new Map<string, ErsetzTyp>(gedaechtnis?.werte ?? []);
   kontextNummern(text, aus, werte);
   allgemeineNummern(text, aus);
   kontonummern(text, aus);
@@ -555,6 +595,7 @@ export function findeMuster(text: string): Kandidat[] {
     }
   }
   verfolgeWerte(text, aus, werte);
+  if (gedaechtnis) gedaechtnis.werte = werte;
   krankenkassen(text, aus);
   kennnummernOhneEtikett(text, aus);
   return aus;
