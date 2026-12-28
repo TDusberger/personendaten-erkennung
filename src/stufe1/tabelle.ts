@@ -196,6 +196,16 @@ export function findeTabellenfelder(text: string): Tabellenfeld[] {
       trenner = null;
     }
     const f = felder(z, offset);
+    // Zeile einer Tabulator-Tabelle mit höchstens einer gefüllten Zelle ("⇥4⇥") oder ganz ohne ("⇥⇥"): gehört zur Tabelle,
+    // solange sie Tabulatoren enthält und nicht mehr Spalten hat als der Kopf – sonst gingen alle Werte darunter verloren
+    if (kopf && kopfTab && f.length < 2 && z.includes('\t') && z.replace(/\t+$/, '').split('\t').length <= kopfSpalten()) {
+      // eine eingerückte Bemerkung ("⇥Patient mobil, Visite um 8 Uhr.") ist kein Wert, die Tabelle läuft trotzdem weiter
+      werteZeile(f.filter((x) => x.text.length <= 40 && x.text.split(/\s+/).length <= 4 && !/[.!?]$/.test(x.text)), offset);
+      continue;
+    }
+    // Aus PDF und Bild kommt dieselbe Zeile oft ohne Tabulatoren ("4C"): ein einzelner kurzer Wert beendet die Tabelle
+    // ebenfalls nicht; welcher Spalte er gehört, ist unbekannt, deshalb wird er nicht zugeordnet
+    if (kopf && kopfTab && f.length === 1 && !z.includes('\t') && f[0].text.length <= 20 && f[0].text.split(/\s+/).length <= 2 && !/[.!?:]$/.test(f[0].text) && !typVon(f[0].text)) continue;
     if (!f.length) { kopf = null; continue; } // Leerzeile beendet eine Tabelle (ein wartendes Etikett bleibt)
     if (wartend) {
       const w = wartend;
@@ -262,6 +272,11 @@ export function findeTabellenfelder(text: string): Tabellenfeld[] {
     }
   }
   return aus;
+
+  /** Spaltenzahl des aktiven Kopfs (leere Kopfzellen zählen mit) */
+  function kopfSpalten(): number {
+    return Math.max(...kopf!.map((k) => k.index)) + 1;
+  }
 
   /** Zeile einer Spaltentabelle: jedes Feld der Spalte zuordnen, unter der es steht */
   function werteZeile(f: Feld[], offset: number) {

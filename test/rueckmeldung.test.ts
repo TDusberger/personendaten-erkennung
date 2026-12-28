@@ -150,3 +150,49 @@ test('15: Versionsnummern sind keine IP-Adresse', () => {
   for (const t of ['Version 1.2.3.4 der Software', 'v1.2.3.4', 'Build 10.0.19045.1', 'Firmware 2.1.0.3']) assert.deepEqual(funde(t), [], t);
   assert.deepEqual(funde('Server 192.168.10.24 nicht erreichbar'), ['IP_ADRESSE:192.168.10.24']);
 });
+
+// ---------------------------------------------------------------- 1.3.1 (Rückmeldung Nr. 18)
+
+test('18: Zeile mit nur einer gefüllten Zelle beendet die Tabulator-Tabelle nicht', () => {
+  const kopf = 'Name⇥Station⇥Fallnummer⏎';
+  const alle = ['STATION:4', 'STATION:5', 'FALLNUMMER:4711882', 'FALLNUMMER:4711883'];
+  // Fall 18: halbleere Zeile in der Mitte
+  const f = funde(`${kopf}Klara Birkenfeld⇥3⇥4711882⏎⇥4⇥⏎Konrad Ulmenhof⇥5⇥4711883`);
+  for (const e of [...alle, 'STATION:3']) assert.ok(f.includes(e), `${e} fehlt in ${f.join(' | ')}`);
+  assert.ok(f.some((x) => /^(?:PATIENT|PERSON):Konrad Ulmenhof$/.test(x)), f.join(' | '));
+  // am Anfang, direkt unter dem Kopf
+  enthaelt(`${kopf}⇥4⇥⏎Konrad Ulmenhof⇥5⇥4711883`, ['STATION:4', 'STATION:5', 'FALLNUMMER:4711883']);
+  // am Ende
+  enthaelt(`${kopf}Klara Birkenfeld⇥3⇥4711882⏎⇥⇥4711884`, ['FALLNUMMER:4711882', 'FALLNUMMER:4711884']);
+  // mehrere hintereinander, darunter eine ganz leere Zeile aus Tabulatoren
+  enthaelt(`${kopf}Klara Birkenfeld⇥3⇥4711882⏎⇥4⇥⏎⇥⇥⏎⇥⇥4711884⏎Konrad Ulmenhof⇥5⇥4711883`, [...alle, 'FALLNUMMER:4711884']);
+  // ohne abschließenden Tabulator ("⇥4")
+  enthaelt(`${kopf}Klara Birkenfeld⇥3⇥4711882⏎⇥4⏎Konrad Ulmenhof⇥5⇥4711883`, alle);
+  // aus PDF/Bild ohne Tabulatoren ("4C" allein): Tabelle läuft weiter, der Wert selbst bleibt ohne Spalte
+  enthaelt(`Name⇥Personalnummer⇥Station⏎Jonas Brückmann⇥77101⇥4B⏎4C⏎Grace Okafor⇥77158⇥4C`, ['PERSONALNUMMER:77158']);
+  // ein Satz ohne Tabulator beendet sie weiterhin
+  const s = funde(`Name⇥Station⏎Klara Birkenfeld⇥3⏎Die Visite fand um 8 Uhr statt.⏎Hinweis⇥4711882`);
+  assert.ok(!s.some((x) => x.startsWith('STATION:4711882')), s.join(' | '));
+  // eine eingerückte Bemerkung ist kein Wert, beendet die Tabelle aber auch nicht
+  const b = funde(`${kopf}Klara Birkenfeld⇥3⇥4711882⏎⇥Patient mobil, Visite um 8 Uhr.⏎Konrad Ulmenhof⇥5⇥4711883`);
+  assert.ok(!b.some((x) => x.includes('Visite')), b.join(' | '));
+  assert.ok(b.includes('FALLNUMMER:4711883') && b.includes('STATION:5'), b.join(' | '));
+});
+
+test('18: echte Leerzeile beendet die Tabelle, ein neuer Kopf gilt neu', () => {
+  const f = funde('Name⇥Station⇥Fallnummer⏎Klara Birkenfeld⇥3⇥4711882⏎⏎Name⇥Zimmer⇥Telefon⏎Konrad Ulmenhof⇥12⇥030 23125123');
+  for (const e of ['STATION:3', 'FALLNUMMER:4711882', 'ZIMMER:12', 'TELEFON:030 23125123']) assert.ok(f.includes(e), `${e} fehlt in ${f.join(' | ')}`);
+  // nach der Leerzeile kein Kopf: eine einzelne Zahl ist kein Tabellenwert mehr
+  const g = funde('Name⇥Station⏎Klara Birkenfeld⇥3⏎⏎⇥4');
+  assert.ok(!g.includes('STATION:4'), g.join(' | '));
+  // mehr Spalten als der Kopf: keine Zeile dieser Tabelle
+  const h = funde('Name⇥Station⏎Klara Birkenfeld⇥3⏎⇥⇥⇥⇥7');
+  assert.ok(!h.some((x) => x.endsWith(':7')), h.join(' | '));
+});
+
+test('18: Semikolon, senkrechter Strich und CSV mit halbleerer Zeile', () => {
+  const alle = ['STATION:4', 'STATION:5', 'FALLNUMMER:4711883'];
+  enthaelt('Name;Station;Fallnummer⏎Klara Birkenfeld;3;4711882⏎;4;⏎;;⏎Konrad Ulmenhof;5;4711883', alle);
+  enthaelt('| Name | Station | Fallnummer |⏎|---|---|---|⏎| Klara Birkenfeld | 3 | 4711882 |⏎| | 4 | |⏎| | | |⏎| Konrad Ulmenhof | 5 | 4711883 |', alle);
+  enthaelt('Name,Station,Fallnummer⏎Klara Birkenfeld,3,4711882⏎,4,⏎,,⏎Konrad Ulmenhof,5,4711883', alle);
+});

@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.3.0
+npm install github:TDusberger/personendaten-erkennung#v1.3.1
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -43,6 +43,15 @@ const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // sy
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.3.1**
+
+- Behoben: In einer Tabelle mit Tabulatoren beendete eine Zeile mit nur einer gefüllten Zelle („⇥4⇥“) oder ganz ohne
+  („⇥⇥“) die Tabelle – alle Werte darunter blieben unerkannt. Solche Zeilen gehören jetzt zur Tabelle, solange sie nicht
+  mehr Spalten haben als der Kopf; eine eingerückte Bemerkung darin ist kein Wert. Eine echte Leerzeile beendet die Tabelle
+  weiterhin, ein Kopf danach gilt neu. Kommt die Zeile wie aus PDF oder Bild ohne Tabulatoren an („4C“), beendet ein
+  einzelner kurzer Wert die Tabelle ebenfalls nicht (er wird keiner Spalte zugeordnet). Tabellen mit `;`, `|` und CSV
+  waren nicht betroffen.
 
 **1.3.0**
 
