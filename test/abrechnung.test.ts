@@ -66,7 +66,7 @@ test('Grenze: Kennnummern, Jahre und Orte in derselben Rechnung werden weiter er
     'Datum\tGOÄ-Nr.\tLeistung\tFaktor\tBetrag', '14.03.2025\t2404\tExzision\t2,3\t74,27 €',
   ].join('\n');
   const f = funde(t);
-  for (const x of ['AUFTRAGSNUMMER:24047', 'PATIENTENNUMMER:2404', 'FALLNUMMER:10447', 'KVNR:M123456789', 'PLZ:03046', 'ORT:Cottbus', 'DATUM:2006', 'DATUM:14.03.2025']) assert.ok(f.includes(x), `${x} fehlt in ${f.join(' | ')}`);
+  for (const x of ['VORGANGSNUMMER:24047', 'PATIENTENNUMMER:2404', 'FALLNUMMER:10447', 'KVNR:M123456789', 'PLZ:03046', 'ORT:Cottbus', 'DATUM:2006', 'DATUM:14.03.2025']) assert.ok(f.includes(x), `${x} fehlt in ${f.join(' | ')}`);
   assert.equal(f.length, 8, f.join(' | '));
 });
 

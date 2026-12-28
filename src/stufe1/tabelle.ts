@@ -5,6 +5,7 @@
 // Wörterbuch steht. Die eigentlichen Regeln (Namen, Daten, Nummern …) haben Vorrang; die Tabellenregel
 // füllt danach nur die Teile des Werts, die keine andere Regel abgedeckt hat.
 import type { ErsetzTyp } from '../typen.ts';
+import { keineAllgemeineKennung } from './muster.ts';
 
 /** Kennnummer-Form (Ziffern ≥ 5 mit Buchstabe oder Bindestrich); dieselbe Regel wie in muster.ts. */
 function kennnummer(w: string): boolean {
@@ -42,6 +43,9 @@ const ETIKETTEN: Etikett[] = [
   E('zimmer|zimmer-?nr\\.?|zimmernummer|bett|bettplatz', 'ZIMMER'),
   E('fallnummer|fall-?nr\\.?|fall-id|fallzahl|aufnahmenummer|aufnahme-?nr\\.?|fall', 'FALLNUMMER'),
   E('patienten-?id|patienten-?nr\\.?|patientennummer|pat\\.-?nr\\.?|pat\\.-?id|pid|mrn', 'PATIENTENNUMMER'),
+  E('personalnummer|personal-?nr\\.?|pers\\.-?nr\\.?|mitarbeiter-?nr\\.?|mitarbeiternummer|dienstnummer', 'PERSONALNUMMER'),
+  E('vorgangsnummer|vorgangs-?nr\\.?|aktenzeichen|az\\.?|kundennummer|kunden-?nr\\.?|vertragsnummer|vertrags-?nr\\.?|matrikelnummer|matrikel-?nr\\.?|mitgliedsnummer|mitglieds-?nr\\.?|rechnungsnummer|rechnungs-?nr\\.?|bestellnummer|bestell-?nr\\.?', 'VORGANGSNUMMER'),
+  E('kontonummer|konto-?nr\\.?|konto|kto\\.?(?:-?nr\\.?)?|blz|bankleitzahl', 'KONTONUMMER'),
   E('versichertennummer|versicherten-?nr\\.?|vers\\.-?nr\\.?|krankenversichertennummer|kvnr|versicherten-id', 'KVNR'),
   E('auftragsnummer|auftrags-?nr\\.?|auftrag|order-?nr\\.?|einsendenummer|labornummer', 'AUFTRAGSNUMMER'),
   E('adresse|anschrift|wohnanschrift|straße|strasse|straße, hausnummer|straße und hausnummer', 'ADRESSE'),
@@ -69,7 +73,13 @@ function typVon(etikett: string): ErsetzTyp | null {
   for (const x of [...ETIKETTEN].sort((a, b) => b.re.length - a.re.length)) {
     if (new RegExp(`^(?:${x.re})$`, 'iu').test(e)) return x.typ;
   }
-  return null;
+  return allgemeineNummer(e) ? 'VORGANGSNUMMER' : null;
+}
+
+/** Sonstiges Nummern-Etikett ("Mitgliedsnummer", "Versicherungsschein-Nr."), keine Ruf-, Haus- oder Artikelnummer. */
+function allgemeineNummer(e: string): boolean {
+  const m = /^(\p{L}{3,}?)(?:-?nummer|-?nr\.?)$/iu.exec(e);
+  return !!m && !keineAllgemeineKennung(m[1]);
 }
 
 /** Werte, die keine Angabe sind. */
@@ -85,21 +95,63 @@ export interface Tabellenfeld {
 
 const PERSONEN = new Set<ErsetzTyp>(['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON']);
 
-/** Felder einer Zeile: durch Tabulator oder ≥ 2 Leerzeichen getrennt. */
-function felder(zeile: string, offset: number): { text: string; start: number }[] {
-  const aus: { text: string; start: number }[] = [];
-  const re = /[^\t]+?(?=\t| {2,}|$)/g;
-  for (const m of zeile.matchAll(re)) {
-    const roh = m[0];
+interface Feld {
+  text: string;
+  start: number;
+  /** Spalte: zählt leere Zellen zwischen zwei Tabulatoren mit, damit die Werte dahinter nicht nach links rutschen */
+  index: number;
+}
+
+/** Felder einer Zeile: durch Tabulator oder ≥ 2 Leerzeichen getrennt. Zwei Tabulatoren hintereinander sind eine leere Zelle. */
+function felder(zeile: string, offset: number): Feld[] {
+  const aus: Feld[] = [];
+  let index = 0;
+  let pos = 0;
+  for (const zelle of zeile.split('\t')) {
+    if (!zelle.trim()) index++;
+    for (const m of zelle.matchAll(/\S(?:.*?\S)?(?= {2,}|$)/g)) aus.push({ text: m[0], start: offset + pos + m.index, index: index++ });
+    pos += zelle.length + 1;
+  }
+  return aus;
+}
+
+/** Trennzeichen von Tabellen ohne Tabulator: Semikolon, senkrechter Strich, Komma (CSV mit Kopfzeile). */
+const TRENNER = [';', '|', ','] as const;
+type Trenner = (typeof TRENNER)[number];
+
+/** Felder einer Zeile mit Trennzeichen; leere Zellen zählen mit; Werte in Anführungszeichen dürfen das Trennzeichen enthalten. */
+function felderMit(zeile: string, offset: number, d: Trenner): Feld[] {
+  const aus: Feld[] = [];
+  let index = 0;
+  let i = 0;
+  // Markdown-Tabelle: Rand-Striche gehören zu keiner Zelle
+  if (d === '|') {
+    const l = /^[ \t]*\|/.exec(zeile);
+    if (l) i = l[0].length;
+  }
+  while (i <= zeile.length) {
+    let j = i;
+    let zitat = false;
+    while (j < zeile.length && (zitat || zeile[j] !== d)) {
+      if (zeile[j] === '"') zitat = !zitat;
+      j++;
+    }
+    const roh = zeile.slice(i, j);
     const links = roh.length - roh.trimStart().length;
-    const t = roh.trim();
-    if (t) aus.push({ text: t, start: offset + m.index + links });
+    let t = roh.trim();
+    let s = offset + i + links;
+    if (/^".*"$/s.test(t)) { t = t.slice(1, -1); s++; }
+    if (t) aus.push({ text: t, start: s, index });
+    index++;
+    if (j >= zeile.length) break;
+    i = j + 1;
+    if (d === '|' && /^[ \t]*$/.test(zeile.slice(i))) break;
   }
   return aus;
 }
 
 /** Spaltenköpfe ohne Personenbezug (für das Erkennen von Kopfzeilen). */
-const SPALTENKOPF = /^(?:zeit|uhrzeit|beginn|ende|saal|raum|nr\.?|nummer|id|geschlecht|m\/w(?:\/d)?|alter|lfd\.? nr\.?|pos\.?|eingriff|op|prozedur|diagnose|diagnosen|befund|bemerkung|bemerkungen|hinweis|hinweise|leistung|ziffer|goä|ebm|betrag|menge|anzahl|faktor|medikament|wirkstoff|dosis|dosierung|einheit|wert|referenz|norm|status|priorität|art|typ|dauer|lagerung|seite|material|verfahren|untersuchung|frage|fragestellung|ergebnis|kommentar|bett\/zimmer|maßnahme|massnahme|maßnahmen|pflegemaßnahme|gabe|verabreichung|durchführung|kontrolle|verband|tag|schicht|dienst)$/iu;
+const SPALTENKOPF = /^(?:foto|bild|lichtbild|anmerkung|anmerkungen|notiz|notizen|sonstiges|termin|uhr|abteilung|bereich|funktion|rolle|position|klasse|gruppe|stand|zeit|uhrzeit|beginn|ende|saal|raum|nr\.?|nummer|id|geschlecht|m\/w(?:\/d)?|alter|lfd\.? nr\.?|pos\.?|eingriff|op|prozedur|diagnose|diagnosen|befund|bemerkung|bemerkungen|hinweis|hinweise|leistung|ziffer|goä|ebm|betrag|menge|anzahl|faktor|medikament|wirkstoff|dosis|dosierung|einheit|wert|referenz|norm|status|priorität|art|typ|dauer|lagerung|seite|material|verfahren|untersuchung|frage|fragestellung|ergebnis|kommentar|bett\/zimmer|maßnahme|massnahme|maßnahmen|pflegemaßnahme|gabe|verabreichung|durchführung|kontrolle|verband|tag|schicht|dienst)$/iu;
 
 /** Kopfzeile einer Spaltentabelle: nur Bezeichnungen, mindestens zwei davon Etiketten mit Personenbezug. */
 function istKopfzeile(f: { text: string }[]): boolean {
@@ -108,22 +160,41 @@ function istKopfzeile(f: { text: string }[]): boolean {
   const bekannt = f.filter((x) => typVon(x.text) || SPALTENKOPF.test(x.text.replace(/:$/, ''))).length;
   // Tabelle mit Kürzel-Spalte ("Maßnahme | Uhrzeit | Hz"): ein Kürzel-Kopf genügt, wenn die übrigen Köpfe bekannt sind
   if (f.some((x) => istKuerzelEtikett(x.text))) return bekannt / f.length >= 0.7;
+  // Nur bekannte Köpfe, mindestens einer mit Personenbezug ("Name | Foto", "Name | Personalnummer | Fallnummer")
+  if (etiketten >= 1 && bekannt === f.length) return true;
   return f.length >= 3 && etiketten >= 2 && bekannt / f.length >= 0.7;
+}
+
+/** Ist das Feld eine Spaltenüberschrift (Etikett oder bekannter Kopf)? Solche Felder sind nie selbst ein Wert. */
+function istKopfwort(t: string): boolean {
+  return !!typVon(t) || SPALTENKOPF.test(t.replace(/:$/, '').trim());
 }
 
 /** Findet "Etikett → Wert"-Paare: nebeneinander (Etikett, Wert, Etikett, Wert …) und in Spaltentabellen (Kopfzeile oben). */
 export function findeTabellenfelder(text: string): Tabellenfeld[] {
   const aus: Tabellenfeld[] = [];
   let pos = 0;
-  /** Aktive Spaltentabelle: Spalten mit Position (bei Leerzeichen-Spalten) bzw. Index (bei Tabulatoren). */
+  /** Aktive Spaltentabelle: Spalten mit Position (bei Leerzeichen-Spalten) bzw. Index (bei Tabulatoren und Trennzeichen). */
   let kopf: { text: string; spalte: number; index: number }[] | null = null;
   let kopfTab = false;
+  /** Trennzeichen der aktiven Tabelle (";", "|", ","), sonst null */
+  let trenner: Trenner | null = null;
   /** Formular untereinander: Etikett allein auf einer Zeile, Wert in der nächsten nicht leeren Zeile. */
   let wartend: { etikett: string; typ: ErsetzTyp } | null = null;
   for (const zeile of text.split('\n')) {
     const offset = pos;
     pos += zeile.length + 1;
     const z = zeile.replace(/\r$/, '');
+    // Zeile einer Tabelle mit Trennzeichen: in derselben Art zerlegen; eine Zeile ohne das Zeichen beendet die Tabelle
+    if (kopf && trenner) {
+      if (trenner === '|' && /^[ \t|:-]+$/.test(z) && z.includes('-')) continue; // Trennlinie einer Markdown-Tabelle
+      if (z.includes(trenner)) {
+        werteZeile(felderMit(z, offset, trenner), offset);
+        continue;
+      }
+      kopf = null;
+      trenner = null;
+    }
     const f = felder(z, offset);
     if (!f.length) { kopf = null; continue; } // Leerzeile beendet eine Tabelle (ein wartendes Etikett bleibt)
     if (wartend) {
@@ -142,30 +213,34 @@ export function findeTabellenfelder(text: string): Tabellenfeld[] {
       continue;
     }
     if (istKopfzeile(f)) {
-      kopf = f.map((x, i) => ({ text: x.text, spalte: x.start - offset, index: i }));
+      kopf = f.map((x) => ({ text: x.text, spalte: x.start - offset, index: x.index }));
       kopfTab = z.includes('\t');
+      trenner = null;
       continue;
     }
-    if (kopf && f.length >= 2) {
-      // Zeile einer Spaltentabelle: jedes Feld der Spalte zuordnen, unter der es steht
-      for (let i = 0; i < f.length; i++) {
-        const sp = kopfTab
-          ? kopf[i]
-          : [...kopf].reverse().find((k) => k.spalte <= f[i].start - offset + 2);
-        if (!sp) continue;
-        const typ = typVon(sp.text);
-        if (!typ) continue;
-        const wt = vorEtikett(f[i].text);
-        if (pruefeWert(wt, wertTyp(wt, typ))) aus.push({ etikett: sp.text, typ: wertTyp(wt, typ), start: f[i].start, ende: f[i].start + wt.length });
+    // Kopfzeile mit Trennzeichen ("Name;Vorname;Tel", "| Name | Station |", CSV "Name,Vorname,Telefon")
+    if (!z.includes('\t')) {
+      const d = TRENNER.find((x) => {
+        if (!z.includes(x)) return false;
+        const fd = felderMit(z, offset, x);
+        return fd.length >= (x === ',' ? 3 : 2) && fd.every((y) => y.text.split(/\s+/).length <= 3) && istKopfzeile(fd);
+      });
+      if (d) {
+        kopf = felderMit(z, offset, d).map((x) => ({ text: x.text, spalte: x.start - offset, index: x.index }));
+        trenner = d;
+        continue;
       }
+    }
+    if (kopf && f.length >= 2) {
+      werteZeile(f, offset);
       continue;
     }
     kopf = null;
     for (let i = 0; i < f.length; i++) {
       const feld = f[i];
-      // a) Etikett allein im Feld, Wert im nächsten Feld (Tabulator / Spalten)
+      // a) Etikett allein im Feld, Wert im nächsten Feld (Tabulator / Spalten); eine weitere Überschrift ist kein Wert
       let typ = typVon(feld.text);
-      if (typ && i + 1 < f.length && !typVon(f[i + 1].text)) {
+      if (typ && i + 1 < f.length && !istKopfwort(f[i + 1].text)) {
         const wert = f[i + 1];
         const wt = vorEtikett(wert.text);
         if (pruefeWert(wt, wertTyp(wt, typ))) aus.push({ etikett: feld.text, typ: wertTyp(wt, typ), start: wert.start, ende: wert.start + wt.length });
@@ -187,6 +262,20 @@ export function findeTabellenfelder(text: string): Tabellenfeld[] {
     }
   }
   return aus;
+
+  /** Zeile einer Spaltentabelle: jedes Feld der Spalte zuordnen, unter der es steht */
+  function werteZeile(f: Feld[], offset: number) {
+    for (const feld of f) {
+      const sp = kopfTab || trenner
+        ? kopf!.find((k) => k.index === feld.index)
+        : [...kopf!].reverse().find((k) => k.spalte <= feld.start - offset + 2);
+      if (!sp) continue;
+      const typ = typVon(sp.text);
+      if (!typ) continue;
+      const wt = vorEtikett(feld.text);
+      if (pruefeWert(wt, wertTyp(wt, typ))) aus.push({ etikett: sp.text, typ: wertTyp(wt, typ), start: feld.start, ende: feld.start + wt.length });
+    }
+  }
 }
 
 /** Kürzt einen Wert vor einem weiteren Etikett im selben Feld ("TK, Vers.-Nr. …"). */
@@ -210,7 +299,7 @@ function pruefeWert(w: string, typ: ErsetzTyp): boolean {
   }
   // Datum: nur mit Datumsangabe (Uhrzeiten allein sind kein Datum)
   if ((typ === 'DATUM' || typ === 'GEBURTSDATUM') && !/\d{1,2}\.\s?\d{1,2}\.|\d{1,2}\.\s?\p{L}{3,}|\d{4}|\d{1,2}\/\d{2,4}/u.test(w)) return false;
-  if (['DATUM', 'GEBURTSDATUM', 'TELEFON', 'PLZ', 'ZIMMER', 'FALLNUMMER', 'PATIENTENNUMMER', 'AUFTRAGSNUMMER', 'KVNR'].includes(typ) && !/\d/.test(w) && !/^[A-Z]\d/.test(w)) {
+  if (['DATUM', 'GEBURTSDATUM', 'TELEFON', 'PLZ', 'ZIMMER', 'FALLNUMMER', 'PATIENTENNUMMER', 'AUFTRAGSNUMMER', 'KVNR', 'PERSONALNUMMER', 'VORGANGSNUMMER', 'KONTONUMMER', 'ARZTNUMMER'].includes(typ) && !/\d/.test(w) && !/^[A-Z]\d/.test(w)) {
     // Nummern/Datum: muss Ziffern enthalten (KVNR beginnt mit Buchstaben, enthält aber Ziffern)
     return false;
   }

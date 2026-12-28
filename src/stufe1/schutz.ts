@@ -80,6 +80,8 @@ export function findeSchutz(text: string): Schutz[] {
   );
   for (const m of text.matchAll(fa)) {
     const w = m[1];
+    // "Kranich & Söhne GmbH": Teil eines Firmennamens, keine Familienanamnese
+    if (/&[ \t]*$/.test(text.slice(Math.max(0, m.index - 3), m.index)) || /^(?:GmbH|AG|KG|OHG|GbR|eG|SE|UG|Co)$/.test(w)) continue;
     if (W.diagnosen.has(normal(w)) || siehtWieSachwortAus(w)) {
       const s0 = m.index + m[0].length - w.length;
       add(s0, s0 + w.length, 'Diagnose/Befund nach Verwandtschaftswort');

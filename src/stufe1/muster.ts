@@ -117,6 +117,40 @@ function email(text: string, aus: Ausgabe) {
   for (const m of text.matchAll(re)) {
     aus.push(k('EMAIL', m.index, m.index + m[0].length, 'email', 'E-Mail-Adresse', 100));
   }
+  // Verschleiert: "name(at)example.org", "name [at] example [dot] org", "name at example dot org", "name (ät) …"
+  const at = String.raw`(?:[ \t]*[(\[{][ \t]*(?:at|ät|@)[ \t]*[)\]}][ \t]*|[ \t]+(?:at|AT)[ \t]+)`;
+  const dot = String.raw`(?:[ \t]*[(\[{][ \t]*(?:dot|punkt|\.)[ \t]*[)\]}][ \t]*|[ \t]+(?:dot|DOT|punkt|Punkt)[ \t]+|\.)`;
+  const versteckt = new RegExp(String.raw`(?<![\w.+-])[\w+-]+(?:\.[\w+-]+)*${at}[A-Za-z0-9-]+(?:${dot}[A-Za-z0-9-]+)*${dot}[A-Za-z]{2,6}(?![\w-])`, 'g');
+  for (const m of text.matchAll(versteckt)) {
+    // "at" ohne Klammern ("NullPointerException at VitalMapper.map"): nur mit gängiger Endung und kleingeschriebener Domain
+    if (!/[(\[{]/.test(m[0]) && !/[ \t](?:at|AT)[ \t]+[a-z0-9-]+(?:(?:\.|[ \t]+(?:dot|DOT|punkt|Punkt)[ \t]+)[a-z0-9-]+)*(?:\.|[ \t]+(?:dot|DOT|punkt|Punkt)[ \t]+)(?:de|com|org|net|eu|at|ch|info|io|biz|nl|fr|it|es|uk|us|online|email|mail|me)$/.test(m[0])) continue;
+    aus.push(k('EMAIL', m.index, m.index + m[0].length, 'email-verschleiert', 'E-Mail-Adresse mit (at)/(dot)', 99));
+  }
+}
+
+// ---------------------------------------------------------------- Profile in sozialen Netzen
+
+/** Plattformen, deren Adressen auf eine Person zeigen: Pfad bis zur Kennung (ohne Kennung). */
+const PROFIL_PFAD = String.raw`(?:linkedin\.com/(?:in|pub)|xing\.com/(?:profile|profil)|instagram\.com|facebook\.com|fb\.com|(?:x|twitter)\.com|github\.com|gitlab\.com|tiktok\.com/@?|youtube\.com/(?:@|c/|user/|channel/)|threads\.net/@?|bsky\.app/profile|t\.me|snapchat\.com/add|pinterest\.\w+|reddit\.com/u(?:ser)?)`;
+/** Plattformname in der Nähe einer @-Kennung */
+const PLATTFORM = /(?:instagram|insta|twitter|tiktok|mastodon|threads|telegram|github|gitlab|linkedin|facebook|youtube|bluesky|snapchat|pinterest|reddit|twitch|discord|signal|(?:^|[\s(])(?:auf|bei|via|unter)[ \t]+x(?![\p{L}]))/iu;
+
+function profile(text: string, aus: Ausgabe) {
+  const url = new RegExp(String.raw`(?<![\w.-])(?:https?://)?(?:www\.|m\.|de\.)?${PROFIL_PFAD}/([A-Za-z0-9_.%-]{2,60})`, 'giu');
+  for (const m of text.matchAll(url)) {
+    const kennung = m[1].replace(/[.-]+$/, '');
+    // Seiten ohne Personenbezug ("instagram.com/p/…" ist ein Beitrag, "/explore", "/login")
+    if (/^(?:p|reel|reels|explore|login|signup|share|sharer|groups|events|pages|hashtag|search|watch|about|help|settings|features|topics|orgs|marketplace|policies|legal)$/i.test(kennung)) continue;
+    const s = m.index + m[0].length - m[1].length;
+    aus.push(k('BENUTZERNAME', s, s + kennung.length, 'profil-adresse', 'Kennung in der Adresse eines Profils (soziales Netz)', 97));
+  }
+  // @kennung nur mit Plattformname in der Nähe; nicht Teil einer E-Mail-Adresse, nicht "@ 5 mg"
+  for (const m of text.matchAll(/(?<![\w.@+-])@([A-Za-z0-9_](?:[A-Za-z0-9_.]{0,28}[A-Za-z0-9_])?)(?![\w@-]|\.[A-Za-z]{2,}\b)/g)) {
+    const umfeld = text.slice(Math.max(0, m.index - 60), m.index) + ' ' + text.slice(m.index + m[0].length, m.index + m[0].length + 40);
+    if (!PLATTFORM.test(umfeld.split(/\n\s*\n/).join(' '))) continue;
+    if (/^\d+$/.test(m[1])) continue;
+    aus.push(k('BENUTZERNAME', m.index + 1, m.index + m[0].length, 'profil-kennung', 'Kennung mit „@“ und Plattformname in der Nähe', 96));
+  }
 }
 
 const TEL_LABEL =
@@ -229,6 +263,8 @@ function ipAdressen(text: string, aus: Ausgabe) {
   const okt = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
   const v4 = new RegExp(`(?<![\\d.])${okt}\\.${okt}\\.${okt}\\.${okt}(?![\\d]|\\.\\d)`, 'g');
   for (const m of text.matchAll(v4)) {
+    // Versionsnummer statt Adresse ("Version 1.2.3.4", "v1.2.3.4", "Build 10.0.19045.1", "Firmware 2.1.0.3")
+    if (/(?:version|vers\.|ver\.|build|release|firmware|software|update|patch|revision|rev\.?|stand|update auf|v)[ \t:]*$/i.test(text.slice(Math.max(0, m.index - 20), m.index))) continue;
     aus.push(k('IP_ADRESSE', m.index, m.index + m[0].length, 'ipv4', 'IPv4-Adresse', 100));
   }
   const v6 = /(?<![\w:])(?:[0-9a-fA-F]{1,4}:){2,7}(?::|[0-9a-fA-F]{1,4})(?:[0-9a-fA-F:]*)(?![\w:])/g;
@@ -281,9 +317,9 @@ const NUMMERN_REGELN: NummernRegel[] = [
   { typ: 'PATIENTENNUMMER', regel: 'patientennummer-kontext', minZiffern: 4,
     label: 'pid|pat\\.?-?id|patienten-?id|patienten-?nr\\.?|patientennummer|pat\\.?-?nr\\.?|mrn|piz|patienten-?nummer' },
   { typ: 'AUFTRAGSNUMMER', regel: 'auftragsnummer-kontext', minZiffern: 3,
-    label: 'auftrags?-?nr\\.?|auftragsnummer|auftrag|anforderungs-?nr\\.?|labor-?nr\\.?|proben-?nr\\.?|eingangs-?nr\\.?|order-?nr\\.?|rechnungs-?nr\\.?|rechnungsnummer|rechnung(?:\\s+nr\\.?)?|re-?nr\\.?|mandatsref(?:erenz)?\\.?|kunden-?nr\\.?|kundennummer|vertrags-?nr\\.?|befund-?nr\\.?|einsende-?nr\\.?' },
+    label: 'auftrags?-?nr\\.?|auftragsnummer|auftrag|anforderungs-?nr\\.?|labor-?nr\\.?|proben-?nr\\.?|eingangs-?nr\\.?|order-?nr\\.?|mandatsref(?:erenz)?\\.?|befund-?nr\\.?|einsende-?nr\\.?' },
   { typ: 'VORGANGSNUMMER', regel: 'vorgangsnummer-kontext', minZiffern: 3,
-    label: 'ticket(?:-?nr\\.?)?\\s*#?|vorgangs?-?nr\\.?|vorgangsnummer|vorgang|genehmigungs-?nr\\.?|genehmigungsnummer|autorisierungs-?nr\\.?|antrags-?nr\\.?|antragsnummer|aktenzeichen|az\\.?|referenz(?:nummer)?|ref\\.?-?nr\\.?|schadens?-?nr\\.?|schadennummer|bescheid-?nr\\.?|kostenzusage-?nr\\.?|#' },
+    label: 'rechnungs-?nr\\.?|rechnungsnummer|rechnung(?:\\s+nr\\.?)?|re-?nr\\.?|kunden-?nr\\.?|kundennummer|vertrags-?nr\\.?|vertragsnummer|bestell-?nr\\.?|bestellnummer|bestellung|matrikel-?nr\\.?|matrikelnummer|mitglieds-?nr\\.?|mitgliedsnummer|ticket(?:-?nr\\.?)?\\s*#?|vorgangs?-?nr\\.?|vorgangsnummer|vorgang|genehmigungs-?nr\\.?|genehmigungsnummer|autorisierungs-?nr\\.?|antrags-?nr\\.?|antragsnummer|aktenzeichen|az\\.?|referenz(?:nummer)?|ref\\.?-?nr\\.?|schadens?-?nr\\.?|schadennummer|bescheid-?nr\\.?|kostenzusage-?nr\\.?|#' },
   { typ: 'PERSONALNUMMER', regel: 'personalnummer-kontext', minZiffern: 3,
     label: 'personal-?nr\\.?|personalnummer|pers\\.?-?nr\\.?|mitarbeiter-?nr\\.?|mitarbeiternummer|dienstnummer|ma-?nr\\.?' },
   { typ: 'ARZTNUMMER', regel: 'arztnummer-kontext', minZiffern: 7,
@@ -312,6 +348,8 @@ function kontextNummern(text: string, aus: Ausgabe, gefundeneWerte: Map<string, 
       if (/^(?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2}$/.test(wert)) continue; // Monat/Jahr ist ein Datum
       if (r.typ === 'AUSWEISNUMMER' && (!/\d/.test(wert) || !/[A-Z]/.test(wert))) continue;
       if (r.typ === 'VORGANGSNUMMER' && r.label === '#' && ziffern(wert) < 4) continue;
+      // Etikett ohne "Nr."/"Nummer" ("Bestellung 2024", "Vorgang 2023"): eine Jahreszahl allein ist keine Nummer
+      if (!/n(?:umme)?r/i.test(m[1]) && /^(?:19|20)\d{2}$/.test(wert)) continue;
       // Endet mit Gruppe, die eher Text ist? (z. B. "2025 0093 812" ok)
       wert = wert.trim();
       const start = m.index + m[0].length - m[2].length;
@@ -324,6 +362,52 @@ function kontextNummern(text: string, aus: Ausgabe, gefundeneWerte: Map<string, 
   for (const m of text.matchAll(ausweis)) {
     if (!/\d.*\d/.test(m[1]) || !/(ausweis|perso|reisepass|pass\b|identität)/.test(davor(text, m.index, 60))) continue;
     aus.push(k('AUSWEISNUMMER', m.index, m.index + m[0].length, 'ausweis-format', 'Ausweisnummer-Format im Ausweis-Kontext', 91));
+  }
+}
+
+/**
+ * Erster Teil eines "<Wort>nummer"/"<Wort>-Nr.", der keine Personenkennung einleitet: Rufnummern (eigener Typ),
+ * Abrechnungsziffern, Arzneimittel- und Produktkennungen, Chargen, Versionen, Haus-/Zimmer-/Seitenzahlen.
+ */
+export const KEINE_KENNUNG = /^(?:telefon|tel|telefax|fax|ruf|rückruf|mobil|mobilfunk|festnetz|handy|notruf|notfall|kontakt|durchwahl|hotline|service|haus|zimmer|bett|raum|seiten?|kapitel|abschnitt|absatz|zeilen?|folge|lauf|reihen|gebühren|gop|goä|goa|ebm|ops|icd|ziffer|leistungs|abrechnungs|pharmazentral|pzn|artikel|art|chargen|charge|ch|los|lot|serien|serie|sn|modell|typ|teile|material|version|versions|build|release|bestell(?:ungs)?-?position|positions|pos|kontroll|prüf|index|register|ust|umsatzsteuer|bank|blz|konto|kto|iban|kunden?karte|karten|post|postfach|plz|hausruf|nebenstelle|zentrale|ik|institutions|fall|patienten|pat|auftrags|personal|arzt|versicherten|vers|kv|aufnahme|labor|proben|vorgangs|antrags|rechnungs|kunden|vertrags|matrikel|mitglieds|ausweis|pass|personalausweis|betriebsstätten|lan|bsn|dienst|mitarbeiter|referenz|ref|ticket|bestell)(?:s|n|en|es)?$/i;
+
+/**
+ * Allgemeine Regel für Nummern mit Etikett ("Matrikelnummer 3141592", "Mitgliedsnummer: 99812", "Versicherungsschein-Nr.
+ * VS-2024/118"): "<Wort>nummer", "<Wort>-Nr." oder "<Wort>nr." mit folgender Ziffernfolge → VORGANGSNUMMER. Bekannte
+ * Etiketten haben eigene Regeln und Vorrang; Rufnummern, Abrechnungsziffern und Versionsnummern zählen nicht.
+ */
+/**
+ * Wortteil vor „-nummer“/„-Nr.“, der keine allgemeine Kennnummer einleitet: Ruf-, Haus-, Artikel-, Abrechnungsnummern …
+ * und Abkürzungen in Großbuchstaben („GOÄ-Nr.“, „EBM-Nr.“, auch verlesen) – bekannte Abkürzungen haben eigene Regeln.
+ */
+export function keineAllgemeineKennung(wort: string): boolean {
+  return KEINE_KENNUNG.test(wort) || /^\p{Lu}{2,4}$/u.test(wort);
+}
+
+function allgemeineNummern(text: string, aus: Ausgabe) {
+  const re = new RegExp(`(?<![\\p{L}\\p{N}])(\\p{L}[\\p{L}]{2,}?)(-?nummer|-?nr\\.?)${LUECKE}(${STANDARD_WERT})`, 'giu');
+  for (const m of text.matchAll(re)) {
+    if (keineAllgemeineKennung(m[1])) continue;
+    const wert = m[3].replace(/[./_-]+$/, '').trim();
+    if (ziffern(wert) < 3) continue;
+    if (/^\d{1,2}\.\d{1,2}\.(\d{2,4})?$/.test(wert) || /^(?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2}$/.test(wert)) continue; // Datum
+    if (/^\d+(?:\.\d+){1,3}$/.test(wert) && !/^\d{3,}$/.test(wert.split('.')[0])) continue; // "2.1.3": Gliederung/Version
+    const start = m.index + m[0].length - m[3].length;
+    aus.push(k('VORGANGSNUMMER', start, start + wert.length, 'nummer-etikett', `Nummer nach „${m[1]}${m[2]}“`, 86));
+  }
+}
+
+/** Alte Kontonummer und Bankleitzahl: "Konto 532013000", "Kto.-Nr. 1234567", "BLZ 370 400 44", "Bankleitzahl: 37040044". */
+function kontonummern(text: string, aus: Ausgabe) {
+  const konto = new RegExp(`(?<![\\p{L}])(konto(?:-?nr\\.?|nummer)?|kto\\.?(?:-?nr\\.?)?)${LUECKE}(\\d(?:[ ]?\\d){4,11})(?![\\p{L}\\p{N}]|[.,]\\d)`, 'giu');
+  for (const m of text.matchAll(konto)) {
+    const s = m.index + m[0].length - m[2].length;
+    aus.push(k('KONTONUMMER', s, s + m[2].length, 'kontonummer-kontext', `Kontonummer nach „${m[1]}“`, 93));
+  }
+  const blz = new RegExp(`(?<![\\p{L}])(blz|bankleitzahl)${LUECKE}(\\d{3}[ ]?\\d{3}[ ]?\\d{2})(?![\\p{L}\\p{N}]|[.,]\\d)`, 'giu');
+  for (const m of text.matchAll(blz)) {
+    const s = m.index + m[0].length - m[2].length;
+    aus.push(k('KONTONUMMER', s, s + m[2].length, 'bankleitzahl-kontext', `Bankleitzahl nach „${m[1]}“`, 93));
   }
 }
 
@@ -400,7 +484,11 @@ function kennnummernOhneEtikett(text: string, aus: Ausgabe) {
     if (w.split('-').some((x) => /^\p{L}+$/u.test(x) && x.length >= 4 && (W.medizin.has(normal(x)) || W.labor.has(normal(x)) || W.fach.has(normal(x))))) continue;
     // Kontext: nur das eigene Segment davor (Sammelzeilen "… / Fall 2024-118833 / M123456789")
     const v = davor(text, m.index, 25).split(/[/;|,\t\n]/).pop() ?? '';
-    const typ: ErsetzTyp = /fall|aufnahme|case/.test(v)
+    // Artikel-, Chargen-, Serien-, Versions- und Arzneimittelnummern sind keine Personenkennung
+    if (/(?:artikel|art\.|chargen?|ch\.-?b\.|serien|seriennr|s\/n|pzn|pharmazentral|version|modell|lot|los)[\p{L}.-]*[ \t]*[:.#]?[ \t]*$/u.test(v)) continue;
+    const typ: ErsetzTyp = /bestell|kunden|vertrag|rechnung|mitglied|matrikel/.test(v)
+      ? 'VORGANGSNUMMER'
+      : /fall|aufnahme|case/.test(v)
       ? 'FALLNUMMER'
       : /auftrag|labor|probe|einsend|order|anforderung/.test(v)
         ? 'AUFTRAGSNUMMER'
@@ -449,6 +537,7 @@ export function findeMuster(text: string): Kandidat[] {
   rvnr(text, aus);
   steuerId(text, aus);
   email(text, aus);
+  profile(text, aus);
   telefon(text, aus);
   zugangsdaten(text, aus);
   ipAdressen(text, aus);
@@ -456,6 +545,8 @@ export function findeMuster(text: string): Kandidat[] {
   kennzeichen(text, aus);
   const werte = new Map<string, ErsetzTyp>();
   kontextNummern(text, aus, werte);
+  allgemeineNummern(text, aus);
+  kontonummern(text, aus);
   aktenzeichen(text, aus);
   // Werte aus Benutzernamen/Passwörtern ebenfalls verfolgen
   for (const c of aus) {

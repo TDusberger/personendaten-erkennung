@@ -29,6 +29,11 @@ interface Ausloeser {
   etikett?: boolean;
   /** Nur gültig, wenn ein Doppelpunkt folgt */
   nurMitDoppelpunkt?: boolean;
+  /**
+   * Rolle außerhalb der Medizin ("Mieter", "Kunde", "Antragsteller"): ohne Doppelpunkt, Anrede oder Titel nur vor zwei
+   * großgeschriebenen Wörtern oder einem Wort aus den Namenslisten ("Mieter Ottokar Wiesengrund", "Kundin Müller")
+   */
+  zweiWoerter?: boolean;
 }
 
 const A = (typ: PersonTyp, staerke: number, extra: Partial<Ausloeser> = {}): Ausloeser => ({ typ, staerke, ...extra });
@@ -70,7 +75,7 @@ const AUSLOESER: [string, Ausloeser][] = [
   ['schreibkraft', A('PERSONAL', 3)], ['sekretariat', A('PERSONAL', 3)], ['bearbeiter(?:in)?', A('PERSONAL', 3)],
   ['tumordokumentation', A('PERSONAL', 3)], ['protokoll', A('PERSONAL', 3, { nurMitDoppelpunkt: true })],
   ['validiert', A('PERSONAL', 3)], ['erstellt(?:\\s(?:von|durch))?', A('PERSONAL', 3)], ['cand', A('PERSONAL', 3)],
-  ['famulant(?:in)?|pj-ler(?:in)?|pj|praktikant(?:in)?|auszubildende[rn]?|azubi|schüler(?:in)?', A('PERSONAL', 3, { nurMitDoppelpunkt: true })], ['diktat|dikt', A('PERSONAL', 3)], ['seelsorger(?:in)?', A('PERSONAL', 3)],
+  ['famulant(?:in)?|pj-ler(?:in)?|pj|praktikant(?:in)?|auszubildende[rn]?|azubi', A('PERSONAL', 3, { nurMitDoppelpunkt: true })], ['diktat|dikt', A('PERSONAL', 3)], ['seelsorger(?:in)?', A('PERSONAL', 3)],
   ['admin|db-admin|it-support', A('PERSONAL', 3)], ['dokumentation', A('PERSONAL', 3, { nurMitDoppelpunkt: true })],
   // Patient
   ['patient(?:in|en)?', A('PATIENT', 3)], ['patient/in', A('PATIENT', 3, { etikett: true })], ['pat', A('PATIENT', 3)],
@@ -82,6 +87,9 @@ const AUSLOESER: [string, Ausloeser][] = [
   ['betreuer(?:in)?', A('PERSON', 3)], ['rechtsanwalt|rechtsanwältin|anwalt|anwältin', A('PERSON', 3)],
   ['erzieher(?:in)?', A('PERSON', 3)], ['ansprechpartner(?:in)?', A('PERSON', 3)], ['nachbar(?:in)?', A('PERSON', 3)],
   ['vermieter(?:in)?', A('PERSON', 3)], ['zeug(?:e|in)', A('PERSON', 3)], ['lehrer(?:in)?', A('PERSON', 3)],
+  // Rollen außerhalb der Medizin (Miet-, Schul-, Kunden-, Rechtssachen)
+  ['(?:unter)?mieter(?:in)?|eigentümer(?:in)?|hausverwalter(?:in)?|schüler(?:in)?|kunde|kundin|mitarbeiter(?:in)?|antragsteller(?:in)?|bewerber(?:in)?|mandant(?:in)?|beschuldigte[rn]?|angeklagte[rn]?|kläger(?:in)?|beklagte[rn]?|geschädigte[rn]?|schuldner(?:in)?|gläubiger(?:in)?|studierende[rn]?|student(?:in)?|vereinsmitglied',
+    A('PERSON', 3, { zweiWoerter: true })],
   ['von|an|cc|bcc', A('PERSON', 3, { nurMitDoppelpunkt: true })], ['melder(?:in)?', A('PERSON', 3, { nurMitDoppelpunkt: true })],
   ['teilnehmende|teilnehmer(?:innen)?', A('PERSON', 3, { nurMitDoppelpunkt: true })],
   ['absender(?:in)?|empfänger(?:in)?|unterschrift|i\\.\\s?a|i\\.\\s?v', A('PERSON', 3)],
@@ -139,6 +147,8 @@ interface Erwaehnung {
   bezug?: Erwaehnung;
   /** nach einem Rollenwort, das auch englisch ist, ohne Doppelpunkt, Anrede oder Titel ("Patient Safety") */
   englischMoeglich?: boolean;
+  /** Spaltenkopf bzw. Etikett der Tabellenzeile (nur innerhalb von ueberTabelle) */
+  etikett?: string;
 }
 
 function wortTyp(w: string, kleinErlaubt: boolean, allgemeinErlaubt: boolean, grossErlaubt: boolean, nachVorname = false): 'name' | 'initial' | null {
@@ -406,6 +416,12 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
     const streng = a.staerke === 3 && !echteAnrede;
     const n = leseName(text, p, a, kleinModus, allgemeinErlaubt, /^(herrn?|hr|frau|fr|fräulein|frl)$/i.test(m[1]) && ketten === 0, streng);
     if (!n) continue;
+    // Rolle außerhalb der Medizin ohne Doppelpunkt, Anrede oder Titel: zwei großgeschriebene Wörter oder ein Name aus der Liste
+    if (a0.zweiWoerter && !doppelpunkt && !anrede) {
+      const echte = n.teile.filter((t) => !/^\p{Lu}\.$/u.test(t) && !istPartikel(t));
+      const ausListe = echte.length === 1 && (W.nachnamen.has(normal(echte[0])) || W.vornamen.has(normal(echte[0]))) && !istKeinName(echte[0]);
+      if (!(echte.length >= 2 && echte.every((t) => istGross(t))) && !ausListe) continue;
+    }
     const z = zerlege(n.teile, n.komma);
     aus.push({
       start: n.start,
@@ -477,6 +493,28 @@ function nachnameDavor(text: string, toks: Token[], i: number, ende: number): { 
   if (siehtWieSachwortAus(v.text) || (W.englisch.has(n) && !W.namensbremse.has(n))) return null;
   return ARTIKEL_DAVOR.test(text.slice(Math.max(0, start - 14), start)) ? null : treffer;
 }
+/**
+ * Nachname nach einem Vornamen, der zugleich Ortsname ist ("Klara Birkenfeld", "Henrike Seefeld"): gilt als Teil des Namens
+ * - direkt nach einem eindeutigen Vornamen, wenn der Ort nur im Gemeindeverzeichnis steht (keine bekannte Stadt);
+ * - in der Unterschrift nach einer Grußformel und in einer Zeile oder einem Feld, in dem nur der Name steht, auch bei
+ *   Städten ("Mit freundlichen Grüßen\nAnna Berlin") und mehrdeutigen Vornamen.
+ * Nicht nach "St."/"Sankt"/"Bad" und nicht nach einer Ortspräposition ("in Klara …" kommt nicht vor, "St. Georg Leipzig").
+ */
+function nachnameIstOrt(text: string, start: number, ende: number, nachname: string, vornameKlar: boolean): boolean {
+  const n = normal(nachname);
+  const stadt = W.orte.has(n);
+  if (!stadt && !W.gemeinden.has(n) && !W.gemeindenMehrdeutig.has(n)) return false;
+  if (/(?:St\.|Sankt|Bad|in|aus|nach|bei|von|zu)[ \t]+$/u.test(text.slice(Math.max(0, start - 8), start))) return false;
+  // Nach Anrede oder Titel liest die Kontextregel den ganzen Namen ohnehin
+  if (/(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|med\.|PD)[ \t]+$/u.test(text.slice(Math.max(0, start - 8), start))) return false;
+  const zeileVor = text.slice(text.lastIndexOf('\n', start - 1) + 1, start);
+  const zeileNach = text.slice(ende, (text.indexOf('\n', ende) + 1 || text.length + 1) - 1);
+  const allein = (/^[ \t]*$/.test(zeileVor) || /(?:\t| {2})$/.test(zeileVor)) && (/^[ \t,]*\r?$/.test(zeileNach) || /^(?:\t| {2})/.test(zeileNach));
+  const unterschrift = GRUSS_DAVOR.test(text.slice(Math.max(0, start - 160), start));
+  if (allein || unterschrift) return true;
+  return vornameKlar && !stadt;
+}
+
 /** Nach "Nachname, Vorname" im Fließtext: Satzzeichen, Klammer, Zeilen- oder Feldende */
 const NACH_VORNAME = /^(?:[ \t]*(?:[,*(\n]|geb|$)|\t| {2})/;
 
@@ -552,14 +590,16 @@ function ueberWoerterbuch(text: string, toks: Token[], kleinText: boolean): Erwa
     const ende = namen[namen.length - 1].ende;
     const woerter = komma ? [(davor ?? toks[i - 1]).text, ...namen.map((x) => x.text)] : namen.map((x) => x.text);
     const z = zerlege(woerter, komma);
+    const ortsname = !komma && namen.length > 1 && nachnameIstOrt(text, start, ende, namen[namen.length - 1].text, istVorname);
     aus.push({
       start,
       ende,
       ...z,
       ausloeser: A('PERSON', 0),
       regel: 'name-woerterbuch',
-      grund: komma ? 'Vorname aus Wörterbuch mit Nachname davor' : namen.length > 1 ? 'Vorname aus Wörterbuch mit folgendem Nachnamen' : 'Vorname aus Wörterbuch',
-      prio: 45,
+      grund: ortsname ? 'Vorname aus Wörterbuch mit Nachnamen, der zugleich ein Ortsname ist' : komma ? 'Vorname aus Wörterbuch mit Nachname davor' : namen.length > 1 ? 'Vorname aus Wörterbuch mit folgendem Nachnamen' : 'Vorname aus Wörterbuch',
+      // Nachname, der zugleich Ort ist ("Klara Birkenfeld"): der ganze Name ist eine Person, nicht Vorname und Ort
+      prio: ortsname ? 64 : 45,
     });
     i = j - 1;
   }
@@ -633,8 +673,19 @@ function ueberTabelle(text: string): Erwaehnung[] {
     }
     const n = leseName(text.slice(0, f.ende), p, a, 'aus', true);
     if (!n) continue;
-    aus.push({ start: n.start, ende: n.ende, ...zerlege(n.teile, n.komma), ausloeser: a, regel: 'name-tabelle', grund: `Name in einer Tabellenzeile nach „${f.etikett}“`, prio: 62 });
+    aus.push({ start: n.start, ende: n.ende, ...zerlege(n.teile, n.komma), ausloeser: a, regel: 'name-tabelle', grund: `Name in einer Tabellenzeile nach „${f.etikett}“`, prio: 62, etikett: f.etikett });
   }
+  // Nachname und Vorname in getrennten Spalten derselben Zeile ("Birkenfeld;Klara") sind eine Person
+  const zeile = (e: Erwaehnung) => text.lastIndexOf('\n', e.start - 1);
+  for (const v of aus.filter((e) => /^vorname$/i.test(e.etikett ?? ''))) {
+    const nn = aus.find((e) => e !== v && /^(?:nach|familien|geburts)?name$/i.test(e.etikett ?? '') && zeile(e) === zeile(v) && e.nachname && !e.vornamen.length);
+    if (!nn) continue;
+    const vornamen = [...v.vornamen, ...(v.nachname ? [v.nachname] : [])];
+    v.vornamen = vornamen;
+    v.nachname = nn.nachname;
+    nn.vornamen = vornamen;
+  }
+  for (const e of aus) delete e.etikett;
   return aus;
 }
 

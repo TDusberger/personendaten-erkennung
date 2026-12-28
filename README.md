@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.2.0
+npm install github:TDusberger/personendaten-erkennung#v1.3.0
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -43,6 +43,30 @@ const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // sy
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.3.0**
+
+- **Neuer Typ `KONTONUMMER`** (alte Kontonummer und Bankleitzahl, nur mit „Konto“, „Kto.“, „BLZ“ oder „Bankleitzahl“ davor).
+  Wer alle Typen aufzählt (`Record<ErsetzTyp, …>`), muss ihn ergänzen.
+- **Rechnungs-, Kunden-, Vertrags-, Bestell-, Matrikel- und Mitgliedsnummer sind jetzt `VORGANGSNUMMER`** (bisher teils
+  `AUFTRAGSNUMMER`). `AUFTRAGSNUMMER` bleibt für Auftrags-, Labor-, Proben- und Einsendenummern und Mandatsreferenzen.
+  Allgemein gilt: `<Wort>nummer`, `<Wort>-Nr.` oder `<Wort>nr.` mit mindestens drei Ziffern ist eine `VORGANGSNUMMER`
+  (Regel `nummer-etikett`). Ausgenommen sind Telefon-, Fax-, Zimmer-, Artikel-, Chargen-, Serien- und Versionsnummern,
+  Abrechnungsziffern und Abkürzungen aus Großbuchstaben („GOÄ-Nr.“, „EBM-Nr.“, auch verlesen).
+- Tabellen mit Tab, `;`, `|` und CSV mit Kopfzeile: Spaltenköpfe sind keine Personen, Werte bekommen den Typ ihrer
+  Spalte, leere Zellen verschieben die Zuordnung nicht. Ein Wert in der Spalte „Name“ oder „Nachname“ ist eine Person, auch
+  wenn er wie ein Ort heißt; Vorname- und Nachname-Spalte einer Zeile sind dieselbe Person.
+- Nachname, der zugleich Ort ist („Petra Bramsche“): nach einem Vornamen, allein in der Zeile und in der Unterschrift eine
+  Person, als ein Fund.
+- Rollen außerhalb der Medizin vor zwei großgeschriebenen Wörtern sind Personen („Mieter Jonas Feldhaus“,
+  „Antragstellerin Rita Moll“), z. B. Mieter, Eigentümer, Kunde, Mitarbeiter, Bewerber, Mandant, Kläger, Schuldner, Student.
+- Verschleierte E-Mail-Adressen („name(at)example.de“, „name [at] example [dot] org“; Regel `email-verschleiert`).
+- Profil-Adressen (LinkedIn, Xing, Instagram, GitHub …) und `@kennung` mit Plattformname in der Nähe: `BENUTZERNAME`
+  (Regeln `profil-adresse`, `profil-kennung`). Ohne Plattformname kein Fund.
+- Adressen: „Straße des 17. Juni 135“ (Regel `adresse-artikel`), Postfach (`adresse-postfach`); Präposition und Artikel
+  gehören zur Straße („Am Alten Markt 3“).
+- Behoben: Versionsnummern („Version 3.1.0.12“) galten als IP-Adresse; „Bestellung 2024-0815“ und „Artikelnummer
+  4711-0815“ als `PATIENTENNUMMER`; „Kranich & Söhne GmbH“ wurde nicht als Firma erkannt.
 
 **1.2.0**
 

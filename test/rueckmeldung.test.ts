@@ -1,0 +1,152 @@
+// Version 1.3.0: Rückmeldung aus dem Anonymitäts-Check (Tabellen, Namen außerhalb der Medizin, Kontakt, Adressen, Nummern).
+// Jedes Beispiel der Rückmeldung steht hier mit seiner Nummer. Nur erfundene Personen und Angaben.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { erkenneStufe1, ladeWoerterbuecher } from '../src/index.ts';
+
+await ladeWoerterbuecher();
+const T = (s: string) => s.replace(/⇥/g, '\t').replace(/⏎/g, '\n');
+const funde = (s: string) => {
+  const t = T(s);
+  const f = erkenneStufe1(t);
+  for (const x of f) assert.equal(t.slice(x.start, x.ende), x.text, 'Position passt zum übergebenen Text');
+  return f.map((x) => `${x.typ}:${x.text}`);
+};
+const PERSON = /^(?:PERSON|PATIENT|ARZT|PFLEGE|PERSONAL|ANGEHOERIGER):/;
+const personen = (s: string) => funde(s).filter((x) => PERSON.test(x)).map((x) => x.replace(/^\w+:/, ''));
+const enthaelt = (s: string, erwartet: string[]) => {
+  const f = funde(s);
+  for (const e of erwartet) assert.ok(f.includes(e), `${JSON.stringify(s)}: ${e} fehlt in ${f.join(' | ')}`);
+  return f;
+};
+
+test('1, 17: Spaltenköpfe sind keine Personen, Werte nach Spaltenkopf typisiert', () => {
+  const f1 = enthaelt('Name⇥Personalnummer⇥Fallnummer⏎Klara Birkenfeld⇥77123⇥4711882', ['PERSONALNUMMER:77123', 'FALLNUMMER:4711882']);
+  assert.deepEqual(personen('Name⇥Personalnummer⇥Fallnummer⏎Klara Birkenfeld⇥77123⇥4711882'), ['Klara Birkenfeld']);
+  assert.ok(!f1.some((x) => /Personalnummer|Fallnummer|^ORT:/.test(x)), f1.join(' | '));
+  const f17 = funde('Name⇥Foto⏎Henrike Seefeld⇥–');
+  assert.deepEqual(personen('Name⇥Foto⏎Henrike Seefeld⇥–'), ['Henrike Seefeld']);
+  assert.ok(!f17.some((x) => /Foto|^ORT:/.test(x)), f17.join(' | '));
+  // Kopfzeilen mit weiteren Überschriften (Vorname, Nr., Telefon, Station, Zimmer, Datum) bleiben stehen
+  const f = funde('Nachname⇥Vorname⇥Nr.⇥Telefon⇥Station⇥Zimmer⇥Datum⏎Brandstätter⇥Ludwig⇥17⇥0621 4410-2210⇥3B⇥12⇥14.03.2025');
+  assert.ok(!f.some((x) => /Nachname|Vorname|Telefon|Station|Zimmer|Datum/.test(x.split(':')[1])), f.join(' | '));
+  assert.ok(f.includes('ZIMMER:12') && f.includes('STATION:3B') && f.includes('TELEFON:0621 4410-2210'), f.join(' | '));
+});
+
+test('11: leere Zellen – Werte rutschen nicht nach links (Tabulator, Semikolon, senkrechter Strich)', () => {
+  for (const t of [
+    'Name⇥Station⇥Zimmer⇥Telefon⏎Klara Birkenfeld⇥⇥12⇥030 23125123',
+    'Name;Station;Zimmer;Telefon⏎Klara Birkenfeld;;12;030 23125123',
+    '| Name | Station | Zimmer | Telefon |⏎|---|---|---|---|⏎| Klara Birkenfeld | | 12 | 030 23125123 |',
+    'Name,Station,Zimmer,Telefon⏎Klara Birkenfeld,,12,030 23125123',
+  ]) {
+    const f = enthaelt(t, ['ZIMMER:12', 'TELEFON:030 23125123']);
+    assert.ok(!f.some((x) => x.startsWith('STATION:')), `${t}: ${f.join(' | ')}`);
+    assert.deepEqual(personen(t), ['Klara Birkenfeld'], t);
+  }
+  // mit Strich in der leeren Zelle wie bisher
+  enthaelt('Name⇥Station⇥Zimmer⇥Telefon⏎Klara Birkenfeld⇥–⇥12⇥030 23125123', ['ZIMMER:12']);
+});
+
+test('10: Spalte „Name“ – der Wert ist eine Person, auch wenn er zugleich Ort ist', () => {
+  for (const t of ['Name;Vorname;Tel⏎Birkenfeld;Klara;030 23125123', 'Name⇥Vorname⇥Tel⏎Birkenfeld⇥Klara⇥030 23125123', 'Nachname,Vorname,Telefon⏎Birkenfeld,Klara,030 23125123', '| Nachname | Vorname | Tel |⏎| Birkenfeld | Klara | 030 23125123 |']) {
+    const f = enthaelt(t, ['TELEFON:030 23125123']);
+    assert.deepEqual(personen(t).sort(), ['Birkenfeld', 'Klara'], `${t}: ${f.join(' | ')}`);
+    assert.ok(!f.some((x) => x.startsWith('ORT:')), `${t}: ${f.join(' | ')}`);
+  }
+});
+
+test('Tabellen: Semikolon und Komma nur mit Kopfzeile; Fließtext mit Semikolon bleibt Fließtext', () => {
+  assert.deepEqual(funde('Patient stabil; Kontrolle morgen; Labor unauffällig.'), []);
+  assert.deepEqual(funde('Wir besprachen Befund, Therapie, Verlauf und Nachsorge.'), []);
+  enthaelt('Name;Personalnummer;Station⏎Klara Birkenfeld;77123;4', ['PERSONALNUMMER:77123', 'STATION:4']);
+});
+
+test('9: Nachname, der zugleich Ort ist, nach Vorname, in der Unterschrift und allein in einer Zeile', () => {
+  for (const t of ['Mit freundlichen Grüßen⏎Klara Birkenfeld', 'Klara Birkenfeld', 'Heute kam Klara Birkenfeld zur Kontrolle.', 'Viele Grüße⏎Henrike Seefeld']) {
+    assert.deepEqual(funde(t).filter((x) => !x.startsWith('DATUM')), [`PERSON:${T(t).split(/\n| kam | zur/).find((x) => /Birkenfeld|Seefeld/.test(x))}`], t);
+  }
+  // Stadt als Nachname nur in der Unterschrift oder allein; sonst bleibt der Ort ein Ort
+  assert.deepEqual(personen('Mit freundlichen Grüßen⏎Anna Berlin'), ['Anna Berlin']);
+  assert.ok(funde('Klinik St. Georg Leipzig').every((x) => !PERSON.test(x)));
+  enthaelt('Wir fuhren mit Klara nach Birkenfeld.', ['ORT:Birkenfeld']);
+});
+
+test('2: Rollenwörter außerhalb der Medizin vor zwei großgeschriebenen Wörtern', () => {
+  assert.deepEqual(personen('Unser Mieter Ottokar Wiesengrund zahlt nicht.'), ['Ottokar Wiesengrund']);
+  for (const r of ['Mieter', 'Vermieter', 'Eigentümer', 'Schüler', 'Schülerin', 'Lehrer', 'Kunde', 'Kundin', 'Mitarbeiter', 'Bewohner', 'Antragsteller', 'Bewerber', 'Mandant', 'Beschuldigter', 'Zeuge'])
+    assert.deepEqual(personen(`Laut ${r} Ottokar Wiesengrund ist alles erledigt.`), ['Ottokar Wiesengrund'], r);
+  // ein Wort aus der Namensliste genügt; ein Sachwort nicht
+  assert.deepEqual(personen('Die Kundin Müller rief an.'), ['Müller']);
+  assert.deepEqual(personen('Der Kunde Zufriedenheit ist wichtig.'), []);
+  assert.deepEqual(personen('Der Mitarbeiter der Station kam.'), []);
+});
+
+test('16: „Frau Holle“ bleibt, wie es ist', () => {
+  assert.deepEqual(funde('Frau Holle ist ein Märchen.'), ['PATIENT:Holle']);
+});
+
+test('3: verschleierte E-Mail-Adressen', () => {
+  for (const t of ['klara.birkenfeld(at)example.org', 'klara.birkenfeld [at] example [dot] org', 'klara.birkenfeld at example dot org', 'klara.birkenfeld (at) example (dot) org', 'klara.birkenfeld{at}example{dot}org', 'k.birkenfeld [at] praxis-muster.de'])
+    assert.deepEqual(funde(t), [`EMAIL:${t}`], t);
+  assert.deepEqual(funde('Wir treffen uns at home.'), []);
+});
+
+test('7: Profil-Adressen und @-Kennungen mit Plattformname', () => {
+  enthaelt('https://www.linkedin.com/in/klara-birkenfeld', ['BENUTZERNAME:klara-birkenfeld']);
+  enthaelt('@klara_birke auf Instagram', ['BENUTZERNAME:klara_birke']);
+  for (const [t, k] of [['xing.com/profile/Klara_Birkenfeld', 'Klara_Birkenfeld'], ['https://instagram.com/klara.birke', 'klara.birke'], ['facebook.com/klara.birkenfeld.9', 'klara.birkenfeld.9'], ['https://x.com/kbirke', 'kbirke'], ['github.com/kbirkenfeld', 'kbirkenfeld'], ['Auf X: @kbirke', 'kbirke'], ['TikTok @klara.birke', 'klara.birke']])
+    enthaelt(t, [`BENUTZERNAME:${k}`]);
+  // ohne Plattformbezug kein Fund; E-Mail und Dosierung bleiben, was sie sind
+  assert.deepEqual(funde('Bitte @alle beachten.'), []);
+  assert.deepEqual(funde('Metoprolol @ 5 mg'), []);
+  assert.deepEqual(funde('klara@example.org auf Instagram'), ['EMAIL:klara@example.org']);
+  assert.deepEqual(funde('https://www.instagram.com/p/Cx12abc'), []);
+});
+
+test('4, 5, 12: Straße mit Datum, Postfach, Präposition und Artikel gehören zur Adresse', () => {
+  assert.deepEqual(funde('Straße des 17. Juni 135, 10623 Berlin'), ['ADRESSE:Straße des 17. Juni 135', 'PLZ:10623', 'ORT:Berlin']);
+  assert.deepEqual(funde('Postfach 1234, 10115 Berlin'), ['ADRESSE:Postfach 1234', 'PLZ:10115', 'ORT:Berlin']);
+  assert.deepEqual(funde('Am Alten Markt 3, 14467 Potsdam'), ['ADRESSE:Am Alten Markt 3', 'PLZ:14467', 'ORT:Potsdam']);
+  for (const a of ['Am Alten Markt 3', 'An der Alster 5', 'Im Winkel 2', 'Zum Hafen 1', 'Auf dem Berg 7'])
+    enthaelt(`${a}, 20457 Hamburg`, [`ADRESSE:${a}`]);
+  enthaelt('Platz der Republik 1, 11011 Berlin', ['ADRESSE:Platz der Republik 1']);
+  enthaelt('Straße des 18. Oktober, 04103 Leipzig', ['ADRESSE:Straße des 18. Oktober']);
+  enthaelt('Postfach 12 34 56', ['ADRESSE:Postfach 12 34 56']);
+  // ohne Adresse bleibt es Text
+  for (const t of ['Im Verlauf 3 Episoden.', 'Am Tag 2 Fieber.', 'Am Montag 3 Tabletten.']) assert.deepEqual(funde(t), [], t);
+  enthaelt('Am 17. Juni 2025 kam sie.', ['DATUM:17. Juni 2025']);
+});
+
+test('8, 13, 14: Nummern mit Etikett; Bestellung ist keine Patientennummer', () => {
+  enthaelt('Matrikelnummer 3141592, Mitgliedsnummer: 99812', ['VORGANGSNUMMER:3141592', 'VORGANGSNUMMER:99812']);
+  assert.deepEqual(funde('Kundennummer 4711882'), ['VORGANGSNUMMER:4711882']);
+  assert.deepEqual(funde('Bestellung 2024-0815 über 14 Stühle'), ['VORGANGSNUMMER:2024-0815']);
+  for (const [t, w] of [['Versicherungsscheinnummer VS-2024/118', 'VS-2024/118'], ['Steuernummer 21/815/08150', '21/815/08150'], ['Vertrags-Nr. 88-4711', '88-4711'], ['Akten-Nr.: 4711/23', '4711/23'], ['Rechnungsnummer 2024-118', '2024-118'], ['Leistungsempfängernr. 123456', '123456']])
+    enthaelt(t, [`VORGANGSNUMMER:${w}`]);
+  // bekannte Etiketten wie bisher
+  enthaelt('Personalnummer 77123', ['PERSONALNUMMER:77123']);
+  enthaelt('Fallnummer 4711882', ['FALLNUMMER:4711882']);
+  // keine Personenkennung: Ruf-, Haus-, Artikel-, Chargen-, Versions- und Abrechnungsnummern
+  enthaelt('Telefonnummer 0621 4410-2210', ['TELEFON:0621 4410-2210']);
+  for (const t of ['Hausnummer 12', 'Artikelnummer 4711-0815', 'Chargennummer 123456', 'Versionsnummer 2.4.1', 'Seitennummer 123', 'Ziffernnummer 2404', 'PZN-Nr. 01234567', 'Bestellung 2024 aufgegeben.', 'Bestellung 14 Stühle.'])
+    assert.ok(!funde(t).some((x) => x.startsWith('VORGANGSNUMMER') || x.startsWith('PATIENTENNUMMER')), `${t}: ${funde(t).join(' | ')}`);
+  // Abkürzung in Großbuchstaben als Spaltenkopf, auch verlesen ("GOÄ-Nr." → "GOÃ-Nr."): keine allgemeine Nummer
+  for (const kopf of ['GOÃ-Nr.', 'GOX-Nr.', 'EBM-Nr.', 'BEMA-Nr.']) {
+    const t = `Datum\t${kopf}\tLeistung\tBetrag\n14.03.2025\t491\tInfiltrationsanästhesie\t12,70 €\n21.03.2025\t2006\tBehandlung einer Wunde\t8,45 €`;
+    assert.ok(!funde(t).some((x) => x.startsWith('VORGANGSNUMMER')), `${kopf}: ${funde(t).join(' | ')}`);
+  }
+});
+
+test('6: Kontonummer und Bankleitzahl (neuer Typ KONTONUMMER)', () => {
+  assert.deepEqual(funde('Konto 532013000, BLZ 37040044'), ['KONTONUMMER:532013000', 'KONTONUMMER:37040044']);
+  for (const [t, w] of [['Kto.-Nr. 1234567', '1234567'], ['Kontonummer: 0532 013000', '0532 013000'], ['Bankleitzahl 370 400 44', '370 400 44']]) enthaelt(t, [`KONTONUMMER:${w}`]);
+  assert.deepEqual(funde('Konto 2 ist leer.'), []);
+  // in der Tabelle nach Spaltenkopf
+  enthaelt('Name⇥Konto⇥BLZ⏎Klara Birkenfeld⇥532013000⇥37040044', ['KONTONUMMER:532013000', 'KONTONUMMER:37040044']);
+});
+
+test('15: Versionsnummern sind keine IP-Adresse', () => {
+  for (const t of ['Version 1.2.3.4 der Software', 'v1.2.3.4', 'Build 10.0.19045.1', 'Firmware 2.1.0.3']) assert.deepEqual(funde(t), [], t);
+  assert.deepEqual(funde('Server 192.168.10.24 nicht erreichbar'), ['IP_ADRESSE:192.168.10.24']);
+});

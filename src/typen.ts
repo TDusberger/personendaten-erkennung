@@ -35,6 +35,7 @@ export const ERSETZ_TYPEN = [
   'EMAIL',
   // Finanzen
   'IBAN',
+  'KONTONUMMER', // alte Kontonummer und Bankleitzahl (seit 1.3.0)
   'KREDITKARTE',
   // Zugangsdaten
   'BENUTZERNAME',

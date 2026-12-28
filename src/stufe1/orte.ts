@@ -55,8 +55,27 @@ function adressen(text: string, aus: Kandidat[]) {
   );
   for (const m of text.matchAll(c)) {
     const letztes = m[2] ?? m[1];
-    if (istKeinName(letztes) || W.medizin.has(normal(letztes)) || /^(Abend|Morgen|Mittag|Tag|Nacht|Verlauf|Rahmen|Labor|Bereich|Alter|Jahr|Jahre)$/i.test(letztes)) continue;
-    add(aus, 'ADRESSE', m.index, m.index + m[0].length, 'adresse-praeposition', 'Straßenname mit Präposition und Hausnummer', 71);
+    if (W.medizin.has(normal(letztes)) || /^(Abend|Morgen|Mittag|Tag|Nacht|Verlauf|Rahmen|Labor|Bereich|Alter|Jahr|Jahre)$/i.test(letztes)) continue;
+    // Gewöhnliches Wort ("Im Winkel 2", "Zum Hafen 1"): nur als Straße, wenn eine Straßen-Endung folgt ("Am Alten Markt 3")
+    // oder die Adresse weitergeht (PLZ und Ort dahinter, in derselben oder der nächsten Zeile)
+    const endung = new RegExp(`^${WORT_SUFFIX}$`, 'u').test(letztes);
+    const plzDanach = /^[ \t]*(?:,[ \t]*|\r?\n[ \t]*)(?:D-?[ \t]?)?\d{5}[ \t]+\p{Lu}/u.test(text.slice(m.index + m[0].length, m.index + m[0].length + 20));
+    if (istKeinName(letztes) && !endung && !plzDanach) continue;
+    // Vorrang vor der Regel für zwei Wörter ("Alten Markt 3"): Präposition und Artikel gehören zur Straße
+    add(aus, 'ADRESSE', m.index, m.index + m[0].length, 'adresse-praeposition', 'Straßenname mit Präposition und Hausnummer', 73);
+  }
+  // E) Straßenname mit Artikel und Datum oder Eigennamen: "Straße des 17. Juni 135", "Platz der Republik 1",
+  //    "Straße des 18. Oktober, 04103 Leipzig" (Datum im Straßennamen zählt zur Adresse, nicht als Datum)
+  const e = new RegExp(
+    `(?<![\\p{L}])(?:Straße|Strasse|Platz|Allee|Ufer|Brücke|Weg|Ring|Damm|Chaussee|Promenade)[ \\t]+(?:des|der|vom|am|zum|zur)[ \\t]+(?:\\d{1,2}\\.[ \\t]?)?\\p{Lu}[\\p{L}-]+(?:[ \\t]\\p{Lu}[\\p{L}-]+)?(?:[ \\t]+(${HAUSNR})(?![\\p{L}\\p{N}]|[.,]\\d)|(?=[ \\t]*,?[ \\t]*(?:D-?[ \\t]?)?\\d{5}[ \\t]+\\p{Lu}))`,
+    'gu',
+  );
+  for (const m of text.matchAll(e)) {
+    add(aus, 'ADRESSE', m.index, m.index + m[0].length, 'adresse-artikel', 'Straßenname mit Artikel (auch mit Datum) vor Hausnummer bzw. PLZ', 82);
+  }
+  // F) Postfach: "Postfach 1234", "Postfach 12 34 56"
+  for (const m of text.matchAll(/(?<![\p{L}])Postfach[ \t]*:?[ \t]*\d{1,6}(?:[ \t]\d{2,3}){0,3}(?![\p{N}])/gu)) {
+    add(aus, 'ADRESSE', m.index, m.index + m[0].length, 'adresse-postfach', 'Postfach mit Nummer', 72);
   }
   // D) Mannheimer Quadrate "Q7, 24" – nur in Adressnähe (PLZ folgt oder Anschrift-Kontext)
   for (const m of text.matchAll(/(?<![\p{L}\p{N}])([A-U])\s?(\d{1,2}),\s?(\d{1,2}[a-z]?)(?![\p{N}])/gu)) {
@@ -275,8 +294,8 @@ function einrichtungen(text: string, aus: Kandidat[]) {
     i = j - 1;
     void span;
   }
-  // Unternehmen mit Rechtsform: "Schreinerei Brückner GmbH & Co. KG", "Wirth & Partner"
-  const firma = /(?<![\p{L}])((?:[\p{Lu}][\p{L}.-]*[ ]){0,4}?[\p{Lu}][\p{L}.-]*)[ ](GmbH(?:[ \t]&[ \t]Co\.?[ \t]KG)?|gGmbH|AG|KG|OHG|GbR|eG|e\.V\.|SE|UG(?:[ \t]\(haftungsbeschränkt\))?|&[ \t]Partner|&[ \t]Co\.?(?:[ \t]KG)?|und[ \t]Partner)(?![\p{L}])/gu;
+  // Unternehmen mit Rechtsform: "Schreinerei Brückner GmbH & Co. KG", "Wirth & Partner", "Kranich & Söhne GmbH"
+  const firma = /(?<![\p{L}])((?:[\p{Lu}][\p{L}.-]*[ ]){0,4}?[\p{Lu}][\p{L}.-]*(?:[ ]&[ ]\p{Lu}[\p{L}-]+)?)[ ](GmbH(?:[ \t]&[ \t]Co\.?[ \t]KG)?|gGmbH|AG|KG|OHG|GbR|eG|e\.V\.|SE|UG(?:[ \t]\(haftungsbeschränkt\))?|&[ \t]Partner|&[ \t]Co\.?(?:[ \t]KG)?|und[ \t]Partner)(?![\p{L}])/gu;
   for (const m of text.matchAll(firma)) {
     const kontext = /(arbeitet|tätig|beschäftigt|angestellt|arbeitgeber|lohn|gehalt|bei der|bei dem|bei den|bei)\W/i.test(
       text.slice(Math.max(0, m.index - 60), m.index),
