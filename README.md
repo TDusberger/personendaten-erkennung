@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.4.0
+npm install github:TDusberger/personendaten-erkennung#v1.4.1
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -94,6 +94,20 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.4.1** (nur Typ und Sicherheit von Werten in Tabellen; außerhalb von Tabellen unverändert)
+
+- Unter einem Tabellenkopf (Tabulator, `;`, `|`, CSV ab drei Spalten) bestimmt die Spalte den Typ eines Werts. Regeln,
+  die den Typ nur aus der Nachbarschaft ableiten, treten dahinter zurück:
+  - „Nummer nach dem Namen“: `Name⇥Fallnummer⏎Henrike Seefeld⇥4711555` ergibt `FALLNUMMER` (sicher) statt
+    `PATIENTENNUMMER` (wahrscheinlich), auch mit leeren Zellen oder dem Geburtsdatum dazwischen. Auf einem Etikett ohne
+    Tabelle („Henrike Seefeld 4711555“) bleibt es `PATIENTENNUMMER`.
+  - „Ort nach Postleitzahl“: `PLZ⇥Name⏎10115⇥Konrad Ulmenhof` ergibt PLZ und eine Person statt Ort und Nachname.
+  - Etikett im Spaltenkopf: `PLZ⇥Fallnummer⏎10115⇥4711555` – der Kopf „Fallnummer“ ist kein Etikett für die erste Zelle
+    der nächsten Zeile; „10115“ ist `PLZ` statt `FALLNUMMER`.
+- Ein Etikett in der Zelle selbst bleibt stärker als der Spaltenkopf (`PID 4711555` in der Spalte „Fallnummer“ ergibt
+  `PATIENTENNUMMER`) und gehört in Nummernspalten nicht mehr zur Stelle: Ersetzt wird „4711555“, nicht „PID“ oder
+  „Fall-Nr. 4711555“.
 
 **1.4.0** (keine Brüche: wer wie bisher aufruft, bekommt dieselben Funde – Typ, Stelle, Regel, Begründung, Entität)
 

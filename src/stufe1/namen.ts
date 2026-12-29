@@ -19,6 +19,7 @@ import {
 import { namenAusEmails } from './email-namen.ts';
 import { findeWendungen, imNamenszusammenhang } from './wendungen.ts';
 import { findeTabellenfelder, istEtikett, istKuerzelEtikett } from './tabelle.ts';
+import { Bereiche } from './bereiche.ts';
 
 type PersonTyp = Extract<ErsetzTyp, 'PATIENT' | 'ANGEHOERIGER' | 'ARZT' | 'PFLEGE' | 'PERSONAL' | 'PERSON'>;
 
@@ -1208,12 +1209,15 @@ export function findeNamen(text: string, kleinschreibText: boolean, gedaechtnis?
     });
   }
   // Etikett, Armband: Nummer direkt nach dem Namen am Zeilen- oder Feldanfang ("Brandstätter Ludwig 4711882"),
-  // auch mit dem Geburtsdatum dazwischen
+  // auch mit dem Geburtsdatum dazwischen. Unter einem Tabellenkopf hat die Spalte Vorrang (seit 1.4.1): eine Nummer in
+  // der Spalte "Fallnummer" ist keine Patientennummer ("Name⇥Fallnummer⏎Henrike Seefeld⇥4711555")
+  const andereSpalte = new Bereiche(findeTabellenfelder(text).filter((f) => !f.vermutet && f.typ !== 'PATIENTENNUMMER'));
   for (const e of zuordnung.keys()) {
     if (e.regel === NUR_VERFOLGEN || e.kuerzel || !e.nachname || !FELD_DAVOR.test(text.slice(Math.max(0, e.start - 24), e.start))) continue;
     const m = /^[ \t]*[,;/|]?[ \t]*(?:(?:\*|geb\.)?[ \t]*\d{1,2}\.\d{1,2}\.\d{2,4}[ \t]*(?:[mwd]\b)?[ \t]*[,;/|]?[ \t]*)?(\d{6,12})(?=[ \t]*(?:$|\r?\n|[,;/|]|\*|geb))/.exec(text.slice(e.ende, e.ende + 56));
     if (!m) continue;
     const ende = e.ende + m[0].length;
+    if (andereSpalte.ueberlappt({ start: ende - m[1].length, ende })) continue;
     aus.push({ typ: 'PATIENTENNUMMER', start: ende - m[1].length, ende, regel: 'nummer-nach-name', begruendung: 'Nummer nach dem Namen (Etikett, Armband)', prio: 30 });
   }
   for (const v of verfolge(text, toks, entitaeten, true)) {

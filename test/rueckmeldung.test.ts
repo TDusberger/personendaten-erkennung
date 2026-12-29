@@ -197,3 +197,63 @@ test('18: Semikolon, senkrechter Strich und CSV mit halbleerer Zeile', () => {
   enthaelt('| Name | Station | Fallnummer |⏎|---|---|---|⏎| Klara Birkenfeld | 3 | 4711882 |⏎| | 4 | |⏎| | | |⏎| Konrad Ulmenhof | 5 | 4711883 |', alle);
   enthaelt('Name,Station,Fallnummer⏎Klara Birkenfeld,3,4711882⏎,4,⏎,,⏎Konrad Ulmenhof,5,4711883', alle);
 });
+
+// ---------------------------------------------------------------- Version 1.4.1: Spaltenkopf vor Nachbarschaftsregeln
+
+/** Fund mit Typ, Text und Sicherheit */
+const mitStufe = (s: string) => erkenneStufe1(T(s)).map((x) => `${x.typ}:${x.text}:${x.sicherheit}`);
+const hat = (s: string, erwartet: string[], nicht: RegExp[] = []) => {
+  const f = mitStufe(s);
+  for (const e of erwartet) assert.ok(f.includes(e), `${JSON.stringify(s)}: ${e} fehlt in ${f.join(' | ')}`);
+  for (const n of nicht) assert.ok(!f.some((x) => n.test(x)), `${JSON.stringify(s)}: ${n} in ${f.join(' | ')}`);
+  return f;
+};
+
+test('20: Nummer unter einem Spaltenkopf hat den Typ der Spalte, nicht „Nummer nach dem Namen“', () => {
+  const ok = ['FALLNUMMER:4711555:sicher'];
+  const nicht = [/^PATIENTENNUMMER:/];
+  hat('Name⇥Fallnummer⏎Henrike Seefeld⇥4711555', ok, nicht);
+  // leere Zellen dazwischen
+  hat('Name⇥Station⇥Fallnummer⏎Henrike Seefeld⇥⇥4711555', ok, nicht);
+  hat('Name⇥Station⇥Zimmer⇥Fallnummer⏎Henrike Seefeld⇥⇥⇥4711555', ok, nicht);
+  // Semikolon, senkrechter Strich, CSV (ab drei Spalten), CSV in Anführungszeichen
+  hat('Name;Fallnummer⏎Henrike Seefeld;4711555', ok, nicht);
+  hat('Name|Fallnummer⏎Henrike Seefeld|4711555', ok, nicht);
+  hat('| Name | Fallnummer |⏎|---|---|⏎| Henrike Seefeld | 4711555 |', ok, nicht);
+  hat('Name,Station,Fallnummer⏎Henrike Seefeld,,4711555⏎Klara Birkenfeld,4C,4711556', [...ok, 'FALLNUMMER:4711556:sicher'], nicht);
+  hat('"Name","Station","Fallnummer"⏎"Henrike Seefeld","","4711555"', ok, nicht);
+  // mit Geburtsdatum dazwischen (wie auf einem Etikett)
+  hat('Name⇥Geburtsdatum⇥Fallnummer⏎Henrike Seefeld⇥12.03.1971⇥4711555', [...ok, 'GEBURTSDATUM:12.03.1971:sicher'], nicht);
+  // andere Nummernspalten
+  hat('Name⇥Personalnummer⏎Henrike Seefeld⇥4711555', ['PERSONALNUMMER:4711555:sicher'], nicht);
+  hat('Name⇥Kontonummer⏎Henrike Seefeld⇥532013999', ['KONTONUMMER:532013999:sicher'], nicht);
+  // Spalte "Patientennummer": bleibt Patientennummer
+  hat('Name⇥Patientennummer⏎Henrike Seefeld⇥4711555', ['PATIENTENNUMMER:4711555:sicher']);
+});
+
+test('20: Etikett in der Zelle ist stärker als der Spaltenkopf und wird nicht mit ersetzt', () => {
+  hat('Name⇥Fallnummer⏎Henrike Seefeld⇥PID 4711555', ['PATIENTENNUMMER:4711555:sicher'], [/^FALLNUMMER:/, /PID/]);
+  hat('Name;Fallnummer⏎Henrike Seefeld;PID 4711555', ['PATIENTENNUMMER:4711555:sicher'], [/^FALLNUMMER:/, /PID/]);
+  hat('Name⇥Fallnummer⏎Henrike Seefeld⇥Fall-Nr. 4711555', ['FALLNUMMER:4711555:sicher'], [/Fall-Nr/]);
+  hat('Name⇥Telefon⏎Henrike Seefeld⇥Tel. 030 23125999', ['TELEFON:030 23125999:sicher'], [/Tel\./]);
+});
+
+test('20: ohne Tabelle bleibt „Nummer nach dem Namen“ (Etikett, Armband)', () => {
+  hat('Henrike Seefeld 4711555', ['PATIENTENNUMMER:4711555:wahrscheinlich']);
+  hat('Brandstätter Ludwig 4711882', ['PATIENTENNUMMER:4711882:wahrscheinlich']);
+  hat('Brandstätter Ludwig, 12.03.1971, 4711882', ['PATIENTENNUMMER:4711882:wahrscheinlich']);
+  // zwei Spalten mit Komma sind keine Tabelle (Fließtext): wie bisher
+  hat('Name,Fallnummer⏎Henrike Seefeld,4711555', ['PATIENTENNUMMER:4711555:wahrscheinlich']);
+});
+
+test('20: gleicher Mechanismus – Ort nach PLZ und Etikett im Spaltenkopf', () => {
+  // der Wert nach der Postleitzahl steht in der Spalte "Name": kein Ort
+  hat('PLZ⇥Name⏎10115⇥Konrad Ulmenhof', ['PLZ:10115:sicher'], [/^ORT:/]);
+  assert.deepEqual(personen('PLZ⇥Name⏎10115⇥Konrad Ulmenhof'), ['Konrad Ulmenhof']);
+  // PLZ und Ort in eigenen Spalten bleiben
+  hat('Name⇥PLZ⇥Wohnort⏎Henrike Seefeld⇥10115⇥Berlin', ['PLZ:10115:sicher', 'ORT:Berlin:sicher']);
+  // der Spaltenkopf "Fallnummer" ist kein Etikett für die erste Zelle der nächsten Zeile
+  hat('PLZ⇥Fallnummer⏎10115⇥4711555', ['PLZ:10115:sicher', 'FALLNUMMER:4711555:sicher'], [/^FALLNUMMER:10115/]);
+  // ohne Tabelle: Etikett am Zeilenende gilt weiter für die Nummer darunter
+  hat('Fallnummer⏎4711555', ['FALLNUMMER:4711555:sicher']);
+});

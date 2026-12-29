@@ -94,7 +94,11 @@ const ORT_PRAEFIX = new Set(['bad', 'sankt', 'st.', 'bergisch', 'schwäbisch', '
 function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schutz[]) {
   // Unter einem Tabellenkopf hat die Spalte Vorrang: eine Zahl in der Spalte "Personalnummer" ist keine Postleitzahl,
   // das Wort in der Nachbarspalte kein Ort ("Personalnummer⇥Name⏎77123⇥Konrad Ulmenhof")
-  const andereSpalte = new Bereiche(findeTabellenfelder(text).filter((f) => !['PLZ', 'ORT', 'ADRESSE'].includes(f.typ)));
+  const felder = findeTabellenfelder(text);
+  const andereSpalte = new Bereiche(felder.filter((f) => !['PLZ', 'ORT', 'ADRESSE'].includes(f.typ)));
+  // Auch der Ort: der Wert nach der Postleitzahl steht in einer eigenen Spalte anderer Art ("PLZ⇥Name⏎10115⇥Konrad
+  // Ulmenhof"), seit 1.4.1
+  const keinOrt = new Bereiche(felder.filter((f) => !f.vermutet && !['ORT', 'ADRESSE'].includes(f.typ)));
   const re = /(?<![\p{L}\p{N}.,/:-])(?:D\s?-?\s?)?(\d{5})(?!\d)[ \t]+([\p{L}][\p{L}.]*(?:-[\p{L}][\p{L}.]*)*)(?:[ \t]([\p{L}][\p{L}.]*(?:-[\p{L}]+)*))?(?:[ \t](?:an der|am|im|in der|ob der|vor der|a\.\s?d\.|a\.\s?M\.|\/)\s?[\p{L}][\p{L}.]*)?/gu;
   for (const m of text.matchAll(re)) {
     const ort1 = m[2].length > 4 ? m[2].replace(/\.$/, '') : m[2];
@@ -115,6 +119,7 @@ function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schut
     if (ziffern.some((z) => z.start < plzStart + 5 && plzStart < z.ende)) continue;
     add(aus, 'PLZ', plzStart, plzStart + 5, 'plz', 'Fünfstellige Postleitzahl vor Ortsname', 74);
     const ortStart = m.index + m[0].indexOf(ort1, m[0].indexOf(m[1]) + 5);
+    if (keinOrt.ueberlappt({ start: ortStart, ende: ortStart + 1 })) continue;
     add(aus, 'ORT', ortStart, ende, 'ort-nach-plz', 'Ortsname nach Postleitzahl', 74);
     orte.add(text.slice(ortStart, ende));
   }

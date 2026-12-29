@@ -10,6 +10,8 @@ import {
 } from '../pruefsummen.ts';
 import { KRANKENKASSEN, KRANKENKASSEN_KURZ } from '../woerterbuecher/krankenkassen.ts';
 import { W, esc, istWortzeichen, normal, type Kandidat } from './werkzeuge.ts';
+import { findeTabellenfelder } from './tabelle.ts';
+import { Raster } from './bereiche.ts';
 
 type Ausgabe = Kandidat[];
 
@@ -339,6 +341,11 @@ const STANDARD_WERT = '[A-Z0-9][A-Z0-9./_-]*(?: \\d{2,5})*';
 const LUECKE = '(?:\\s*[:#=]\\s*|\\s+)(?:(?:der|des|von|vom|pat\\.|patientin|patient|nr\\.?|per)\\s+){0,3}(?:\\(\\s*nr\\s*)?';
 
 function kontextNummern(text: string, aus: Ausgabe, gefundeneWerte: Map<string, ErsetzTyp>) {
+  // Unter einem Tabellenkopf hat die Spalte Vorrang (seit 1.4.1): das Etikett muss in derselben Zelle stehen wie der
+  // Wert ("PID 4711555"). Ein Spaltenkopf darüber ist kein Etikett für die erste Zelle der nächsten Zeile
+  // ("PLZ⇥Fallnummer⏎10115⇥4711555": 10115 ist keine Fallnummer)
+  const felder = new Raster(findeTabellenfelder(text).filter((f) => !f.vermutet));
+  const fremdeSpalte = (s: number, typ: ErsetzTyp, etikett: number) => felder.ueberlappend({ start: s, ende: s + 1 }).some((f) => f.typ !== typ && etikett < f.start);
   for (const r of NUMMERN_REGELN) {
     const re = new RegExp(`(?<![\\p{L}\\p{N}])(${r.label})${r.label === '#' ? '' : LUECKE}(${r.wert ?? STANDARD_WERT})`, 'giu');
     for (const m of text.matchAll(re)) {
@@ -353,6 +360,7 @@ function kontextNummern(text: string, aus: Ausgabe, gefundeneWerte: Map<string, 
       // Endet mit Gruppe, die eher Text ist? (z. B. "2025 0093 812" ok)
       wert = wert.trim();
       const start = m.index + m[0].length - m[2].length;
+      if (fremdeSpalte(start, r.typ, m.index)) continue;
       aus.push(k(r.typ, start, start + wert.length, r.regel, `Nummer nach „${m[1].trim()}“`, 92));
       if (wert.length >= 5) gefundeneWerte.set(wert, r.typ);
     }

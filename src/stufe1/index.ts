@@ -111,6 +111,7 @@ const TITEL_DAVOR = /(?<![\p{L}\p{N}.-])(?:(?:Prof\.|Dr\.(?:[ \t]?(?:med|rer|phi
 const ETIKETTIERT = /^(?:(?:fall|patienten|auftrags|vorgangs|personal|arzt)nummer-kontext|nummer-verfolgt|kvnr|ausweis|ik-|aktenzeichen|iban|kreditkarte|rvnr|steuer-id)/;
 
 const PERSONEN = new Set(['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON']);
+const NUMMERNSPALTE = new Set(['FALLNUMMER', 'PATIENTENNUMMER', 'AUFTRAGSNUMMER', 'VORGANGSNUMMER', 'PERSONALNUMMER', 'ARZTNUMMER', 'KVNR', 'KONTONUMMER', 'TELEFON', 'PLZ']);
 
 /**
  * Die Regel für Schulen und Institute kürzt keine Einrichtung, die eine andere Regel weiter fasst ("MRT Institut
@@ -256,6 +257,9 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
       let s0 = f.start, e0 = f.ende;
       while (s0 < e0 && /[\s,;:/()·-]/.test(text[s0])) s0++;
       while (e0 > s0 && /[\s,;:/()·.-]/.test(text[e0 - 1])) e0--;
+      // Nummernspalte: ein Etikett vor der ersten Nummer gehört nicht zur Stelle ("Fall-Nr. 4711555"), seit 1.4.1
+      const erste = Math.min(...innen.map((a) => a.start));
+      if (NUMMERNSPALTE.has(f.typ) && !/\d/.test(text.slice(s0, erste))) s0 = Math.max(s0, erste);
       if (innen.length > 1 || innen[0].start !== s0 || innen[0].ende !== e0) {
         for (const a of innen) raster.entferne(a);
         raster.dazu({ ...innen[0], start: s0, ende: e0, regel: 'tabelle-wert', begruendung: wertGrund(f), entitaet: undefined, stufe: f.vermutet ? 'tabelle-wert:vermutet' : undefined, sicherheit: undefined });
@@ -274,6 +278,8 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
       while (s < e && /[\s,;:/()·-]/.test(text[s])) s++;
       while (e > s && /[\s,;:/()·.-]/.test(text[e - 1])) e--;
       if (e <= s || !/[\p{L}\p{N}]/u.test(text.slice(s, e))) continue;
+      // Nummernspalte: ein Rest ohne Ziffer ist das Etikett in der Zelle ("PID 4711555"), keine Nummer (seit 1.4.1)
+      if (NUMMERNSPALTE.has(f.typ) && innen.length && !/\d/.test(text.slice(s, e))) continue;
       // Titel und Fachabteilungen allein nicht ergänzen
       if (/^(?:(?:Dr\.?|Prof\.?|med\.?|Herrn?|Frau|Hr\.?|Fr\.?|Schwester|Sr\.?|Pfl\.?|Pfleger(?:in)?|cand\.?|PD)(?:[ \t]+|$))+$/i.test(text.slice(s, e) + ' ')) continue;
       if (schutzB.ueberlappt({ start: s, ende: e })) continue;
