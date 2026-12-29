@@ -10,7 +10,7 @@ import {
 } from '../pruefsummen.ts';
 import { KRANKENKASSEN, KRANKENKASSEN_KURZ } from '../woerterbuecher/krankenkassen.ts';
 import { W, esc, istWortzeichen, normal, type Kandidat } from './werkzeuge.ts';
-import { findeTabellenfelder } from './tabelle.ts';
+import { findeTabellenfelder, istEtikett } from './tabelle.ts';
 import { Raster } from './bereiche.ts';
 
 type Ausgabe = Kandidat[];
@@ -566,6 +566,8 @@ function krankenkassen(text: string, aus: Ausgabe) {
   const ktx = /(?<![\p{L}])(?:versichert bei(?: der)?|kasse:|krankenkasse:|kk:|kostenträger:)\s*([\p{Lu}][\p{L}+&.-]*(?:\s[\p{Lu}][\p{L}+&.-]*){0,3})/giu;
   for (const m of text.matchAll(ktx)) {
     const start = m.index + m[0].length - m[1].length;
+    // Ein Spaltenkopf in der nächsten Zeile ist keine Kasse ("Kostenträger:⏎Name;IK;Kasse", seit 1.4.2)
+    if (istEtikett(m[1].split(/\s/)[0])) continue;
     aus.push(k('KRANKENKASSE', start, start + m[1].length, 'krankenkasse-kontext', 'Kostenträger nach Versicherungs-Kontext', 66));
   }
 }

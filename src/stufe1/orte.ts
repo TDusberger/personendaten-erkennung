@@ -50,9 +50,10 @@ function adressen(text: string, aus: Kandidat[]) {
     if (istKeinName(m[1]) && !/er$/.test(m[1])) continue;
     add(aus, 'ADRESSE', m.index, m.index + m[0].length, 'adresse-zweiwortig', 'Straße und Hausnummer', 72);
   }
-  // C) Mit Präposition: "Am Kiesteich 23", "Im Oberen Feld 12", "An der Mühle 3"
+  // C) Mit Präposition: "Am Kiesteich 23", "Im Oberen Feld 12", "An der Mühle 3". Die Wörter trennt nur ein Leerzeichen,
+  // kein Zeilenumbruch und kein Tabulator (seit 1.4.2: "Name⇥Alter⏎Henrike Seefeld⇥93" ist keine Straße "Alter …")
   const c = new RegExp(
-    `(?<![\\p{L}])(?:Am|Im|An der|An den|Auf der|Auf dem|In der|In den|Zum|Zur|Unter den|Hinter der|Hinter dem|Vor dem|Alte|Alter|Neue|Neuer|Obere|Untere|Große|Kleine)\\s([\\p{Lu}][\\p{L}-]+)(?:\\s([\\p{Lu}][\\p{L}-]+))?\\s(${HAUSNR})(?![\\p{L}\\p{N}]|[.,:]\\d)`,
+    `(?<![\\p{L}])(?:Am|Im|An der|An den|Auf der|Auf dem|In der|In den|Zum|Zur|Unter den|Hinter der|Hinter dem|Vor dem|Alte|Alter|Neue|Neuer|Obere|Untere|Große|Kleine)[ \\u00a0]([\\p{Lu}][\\p{L}-]+)(?:[ \\u00a0]([\\p{Lu}][\\p{L}-]+))?[ \\u00a0](${HAUSNR})(?![\\p{L}\\p{N}]|[.,:]\\d)`,
     'gu',
   );
   for (const m of text.matchAll(c)) {

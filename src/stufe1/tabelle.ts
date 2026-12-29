@@ -33,7 +33,9 @@ export function istKuerzelEtikett(e: string): boolean {
 const ETIKETTEN: Etikett[] = [
   E('patient(?:in)?|patient/in|patientenname|name|vorname|nachname|name, vorname|nachname, vorname|vor- und nachname|familienname|geburtsname|mädchenname|versicherte[rn]?|name des versicherten|name, vorname des versicherten', 'PATIENT'),
   E('geburtsdatum|geb\\.?-?datum|geboren(?: am)?|geb\\.(?: am)?|geburtstag', 'GEBURTSDATUM'),
-  E('krankenkasse|krankenversicherung|kasse|versicherung|kostenträger|krankenkasse bzw\\. kostenträger|versicherungsträger', 'KRANKENKASSE'),
+  E('krankenkasse|krankenversicherung|kasse|versicherung|kostenträger|krankenkasse bzw\\. kostenträger|versicherungsträger|ik|ik-?nr\\.?|institutionskennzeichen|kassen-?ik', 'KRANKENKASSE'),
+  // Alter: nur Werte ab 90 sind zu ersetzen (wie im Fließtext), siehe pruefeWert (seit 1.4.2)
+  E('alter|alter \\((?:j\\.?|jahre)\\)|alter in jahren|alter/jahre|lebensalter', 'ALTER'),
   E('(?:behandelnde[rn]?|einweisende[rn]?|überweisende[rn]?|zuständige[rn]?) (?:arzt|ärztin)|arzt|ärztin|hausarzt|hausärztin|einweiser(?:in)?|zuweiser(?:in)?|überweiser(?:in)?|oberarzt|oberärztin|stationsarzt|stationsärztin|facharzt|fachärztin|behandler(?:in)?|operateur(?:in)?|unterschrift arzt|anästhesie|anästhesist(?:in)?|narkose|assistenz|1\\. assistenz|chirurg(?:in)?', 'ARZT'),
   E('pflegekraft|bezugspflege|pflegefachkraft|zuständige pflegekraft|springer(?:in)?|instrumentierende pflege|op-pflege|anästhesiepflege', 'PFLEGE'),
   E('angehörige[rn]?|kontaktperson|notfallkontakt|bezugsperson|ansprechpartner(?:in)? angehörige', 'ANGEHOERIGER'),
@@ -89,6 +91,9 @@ function allgemeineNummer(e: string): boolean {
   const m = /^(\p{L}{3,}?)(?:-?nummer|-?nr\.?)$/iu.exec(e);
   return !!m && !keineAllgemeineKennung(m[1]);
 }
+
+/** Altersangabe ab 90 am Anfang eines Werts */
+const ALTER_AB_90 = /^(?:9\d|1[0-2]\d)(?![\d.,])/;
 
 /** Werte, die keine Angabe sind. */
 const KEIN_WERT = /^(?:unbekannt|keine?|nicht\b|k\.\s?a\.?|entfällt|n\.\s?a\.?|n\/a|–|-+|\?+|ja|nein|siehe\b|s\.\s?o\.?|wie oben|leer|ohne|offen)\b/iu;
@@ -150,7 +155,9 @@ function felderMit(zeile: string, offset: number, d: Trenner): Feld[] {
     const links = roh.length - roh.trimStart().length;
     let t = roh.trim();
     let s = offset + i + links;
-    if (/^".*"$/s.test(t)) { t = t.slice(1, -1); s++; }
+    // Anführungszeichen gehören nicht zur Zelle, auch typografische aus der Texterkennung ("Name”, „Name“), seit 1.4.2
+    const inZeichen = /^(["„“”]+)\s*(.*?)\s*["“”]+$/s.exec(t);
+    if (inZeichen && t.length >= 2) { s += t.indexOf(inZeichen[2], inZeichen[1].length); t = inZeichen[2]; }
     if (t) aus.push({ text: t, start: s, index });
     index++;
     if (j >= zeile.length) break;
@@ -161,10 +168,25 @@ function felderMit(zeile: string, offset: number, d: Trenner): Feld[] {
 }
 
 /** Spaltenköpfe ohne Personenbezug (für das Erkennen von Kopfzeilen). */
-const SPALTENKOPF = /^(?:foto|bild|lichtbild|anmerkung|anmerkungen|notiz|notizen|sonstiges|termin|uhr|abteilung|bereich|funktion|rolle|position|klasse|gruppe|stand|zeit|uhrzeit|beginn|ende|saal|raum|nr\.?|nummer|id|geschlecht|m\/w(?:\/d)?|alter|lfd\.? nr\.?|pos\.?|eingriff|op|prozedur|diagnose|diagnosen|befund|bemerkung|bemerkungen|hinweis|hinweise|leistung|ziffer|goä|ebm|betrag|menge|anzahl|faktor|medikament|wirkstoff|dosis|dosierung|einheit|wert|referenz|norm|status|priorität|art|typ|dauer|lagerung|seite|material|verfahren|untersuchung|frage|fragestellung|ergebnis|kommentar|bett\/zimmer|maßnahme|massnahme|maßnahmen|pflegemaßnahme|gabe|verabreichung|durchführung|kontrolle|verband|tag|schicht|dienst)$/iu;
+const SPALTENKOPF = /^(?:foto|bild|lichtbild|anmerkung|anmerkungen|notiz|notizen|sonstiges|termin|uhr|abteilung|bereich|funktion|rolle|position|klasse|gruppe|stand|zeit|uhrzeit|beginn|ende|saal|raum|nr\.?|nummer|id|geschlecht|m\/w(?:\/d)?|lfd\.? nr\.?|pos\.?|eingriff|op|prozedur|diagnose|diagnosen|befund|bemerkung|bemerkungen|hinweis|hinweise|leistung|ziffer|goä|ebm|betrag|menge|anzahl|faktor|medikament|wirkstoff|dosis|dosierung|einheit|wert|referenz|norm|status|priorität|art|typ|dauer|lagerung|seite|material|verfahren|untersuchung|frage|fragestellung|ergebnis|kommentar|bett\/zimmer|maßnahme|massnahme|maßnahmen|pflegemaßnahme|gabe|verabreichung|durchführung|kontrolle|verband|tag|schicht|dienst|jahr|monat|quartal|woche|wochentag|kategorie|bezeichnung|beschreibung|vermerk|vermerke|gewicht|größe|groesse|bmi|blutgruppe|allergie|allergien|fachabteilung|fachbereich|klinik|aufnahmegrund|einweisungsgrund|verweildauer|liegedauer|entlassart|entlassungsart|pflegegrad|kostenstelle|icd|ops|drg|summe|gesamt|preis|kosten|therapie|erledigt|versicherungsstatus|versichertenstatus)$/iu;
 
-/** Kopfzeile einer Spaltentabelle: nur Bezeichnungen, mindestens zwei davon Etiketten mit Personenbezug. */
-function istKopfzeile(f: { text: string }[]): boolean {
+/** Unbekannte Spaltenüberschrift: kurz, ohne Ziffern, kein Name und keine Anrede ("Herkunft", "Visite") */
+function kurzesKopfwort(t: string): boolean {
+  const w = t.replace(/:$/, '').trim().split(/\s+/);
+  return t.length <= 25 && w.length <= 2 && !/\d/.test(t) && /^\p{L}/u.test(t) &&
+    w.every((x) => !/^(?:herrn?|frau|dr\.?|prof\.?)$/i.test(x) && (istKeinName(x) || (!W.vornamen.has(normal(x)) && !W.nachnamen.has(normal(x)))));
+}
+
+/**
+ * Kopfzeile einer Spaltentabelle: nur Bezeichnungen, mindestens zwei davon Etiketten mit Personenbezug. Seit 1.4.2 auch:
+ * ein Etikett mit Personenbezug und sonst nur kurze unbekannte Überschriften ("Name⇥Herkunft"), wenn die nächste Zeile
+ * wie eine Zeile darunter aussieht – mindestens zwei Felder, höchstens so viele wie der Kopf, nicht mit einem Etikett
+ * beginnend (sonst ist es ein Formular untereinander: "Name⇥Okafor⏎Geburtsdatum⇥…").
+ */
+function istKopfzeile(f: { text: string }[], naechste?: { text: string }[]): boolean {
+  if (naechste && f.length >= 2 && !f.some((x) => /\d/.test(x.text) || x.text.length > 30) && f.some((x) => typVon(x.text)) &&
+    f.every((x) => istKopfwort(x.text) || kurzesKopfwort(x.text)) &&
+    naechste.length >= 2 && naechste.length <= f.length && !istKopfwort(naechste[0].text)) return true;
   if (f.length < 2 || f.some((x) => /\d/.test(x.text) || x.text.length > 30)) return false;
   const etiketten = f.filter((x) => typVon(x.text)).length;
   const bekannt = f.filter((x) => typVon(x.text) || SPALTENKOPF.test(x.text.replace(/:$/, ''))).length;
@@ -199,7 +221,10 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
   let trenner: Trenner | null = null;
   /** Formular untereinander: Etikett allein auf einer Zeile, Wert in der nächsten nicht leeren Zeile. */
   let wartend: { etikett: string; typ: ErsetzTyp } | null = null;
-  for (const zeile of text.split('\n')) {
+  const zeilen = text.split('\n');
+  let zi = 0;
+  for (; zi < zeilen.length; zi++) {
+    const zeile = zeilen[zi];
     const offset = pos;
     pos += zeile.length + 1;
     const z = zeile.replace(/\r$/, '');
@@ -236,7 +261,9 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
       const wt = vorEtikett(f[0].text);
       // Nur ein kurzer Wert, kein Satz und kein weiteres Etikett ("Station\nDie Patientin wurde …" ist kein Wert)
       const kurz = wt.length <= 40 && wt.split(/\s+/).length <= 5 && !/[.!?]\s+\p{L}/u.test(wt) && !/\p{Ll}{3,}\.$/u.test(wt);
-      if (kurz && !typVon(f[0].text) && !/^[^:]{2,40}:/.test(f[0].text) && pruefeWert(wt, wertTyp(wt, w.typ))) {
+      // Ein Tabellenkopf mit Trennzeichen ist kein Wert ("Kostenträger:⏎Name;IK;Kasse", seit 1.4.2)
+      const kopfMitTrenner = !z.includes('\t') && TRENNER.some((d) => z.includes(d) && felderMit(z, offset, d).length >= 2 && felderMit(z, offset, d).every((y) => istKopfwort(y.text)));
+      if (kurz && !kopfMitTrenner && !typVon(f[0].text) && !/^[^:]{2,40}:/.test(f[0].text) && pruefeWert(wt, wertTyp(wt, w.typ))) {
         aus.push({ etikett: w.etikett, typ: wertTyp(wt, w.typ), start: f[0].start, ende: f[0].start + wt.length });
         if (f.length === 1) continue;
       }
@@ -245,7 +272,7 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
       wartend = { etikett: f[0].text.replace(/:$/, ''), typ: typVon(f[0].text)! };
       continue;
     }
-    if (istKopfzeile(f)) {
+    if (istKopfzeile(f, felder(naechste(), 0))) {
       kopf = f.map((x) => ({ text: x.text, spalte: x.start - offset, index: x.index }));
       kopfTab = z.includes('\t');
       trenner = null;
@@ -256,7 +283,12 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
       const d = TRENNER.find((x) => {
         if (!z.includes(x)) return false;
         const fd = felderMit(z, offset, x);
-        return fd.length >= (x === ',' ? 3 : 2) && fd.every((y) => y.text.split(/\s+/).length <= 3) && istKopfzeile(fd);
+        const nd = naechste().includes(x) ? felderMit(naechste(), 0, x) : [];
+        // CSV mit Komma: ab drei Spalten; mit zwei Spalten nur, wenn alle Zellen in Anführungszeichen stehen oder nur
+        // bekannte Köpfe, und die nächste Zeile ebenso zwei Spalten hat (seit 1.4.2; "Müller, Hans" bleibt Text)
+        const zweiOk = x !== ',' || fd.length >= 3 ||
+          (fd.length === 2 && nd.length === 2 && (/^[ \t]*["„“”]+[^"„“”,]*["“”]+[ \t]*,[ \t]*["„“”]+[^"„“”,]*["“”]+[ \t]*$/.test(z) || fd.every((y) => istKopfwort(y.text))));
+        return fd.length >= 2 && zweiOk && fd.every((y) => y.text.split(/\s+/).length <= 3) && istKopfzeile(fd, nd.length ? nd : undefined);
       });
       if (d) {
         kopf = felderMit(z, offset, d).map((x) => ({ text: x.text, spalte: x.start - offset, index: x.index }));
@@ -294,7 +326,14 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
       }
     }
   }
+  // Alter: nur die Zahl ist die Stelle ("93 J." → "93")
+  for (const a of aus) if (a.typ === 'ALTER') a.ende = a.start + ALTER_AB_90.exec(text.slice(a.start, a.ende))![0].length;
   return aus;
+
+  /** Nächste Zeile (ohne Zeilenende) */
+  function naechste(): string {
+    return (zeilen[zi + 1] ?? '').replace(/\r$/, '');
+  }
 
   /** Spaltenzahl des aktiven Kopfs (leere Kopfzellen zählen mit) */
   function kopfSpalten(): number {
@@ -384,6 +423,8 @@ function vorEtikett(w: string): string {
 
 function pruefeWert(w: string, typ: ErsetzTyp): boolean {
   if (!/[\p{L}\p{N}]/u.test(w) || w.length > 80 || KEIN_WERT.test(w)) return false;
+  // Alter: nur ab 90 ("93", "93 J."), darunter bleibt es stehen
+  if (typ === 'ALTER') return ALTER_AB_90.test(w);
   if (PERSONEN.has(typ)) {
     // Namen: Wörter groß (oder Titel/Initialen/Partikel), kein Satz
     const woerter = w.split(/\s+/);

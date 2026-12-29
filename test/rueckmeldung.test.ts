@@ -242,8 +242,8 @@ test('20: ohne Tabelle bleibt „Nummer nach dem Namen“ (Etikett, Armband)', (
   hat('Henrike Seefeld 4711555', ['PATIENTENNUMMER:4711555:wahrscheinlich']);
   hat('Brandstätter Ludwig 4711882', ['PATIENTENNUMMER:4711882:wahrscheinlich']);
   hat('Brandstätter Ludwig, 12.03.1971, 4711882', ['PATIENTENNUMMER:4711882:wahrscheinlich']);
-  // zwei Spalten mit Komma sind keine Tabelle (Fließtext): wie bisher
-  hat('Name,Fallnummer⏎Henrike Seefeld,4711555', ['PATIENTENNUMMER:4711555:wahrscheinlich']);
+  // zwei Spalten mit Komma: seit 1.4.2 eine Tabelle, wenn die Köpfe bekannt sind (siehe unten); sonst Text wie bisher
+  hat('Name,Fallnummer⏎Henrike Seefeld,4711555', ['FALLNUMMER:4711555:sicher'], [/^PATIENTENNUMMER:/]);
 });
 
 test('20: gleicher Mechanismus – Ort nach PLZ und Etikett im Spaltenkopf', () => {
@@ -256,4 +256,66 @@ test('20: gleicher Mechanismus – Ort nach PLZ und Etikett im Spaltenkopf', () 
   hat('PLZ⇥Fallnummer⏎10115⇥4711555', ['PLZ:10115:sicher', 'FALLNUMMER:4711555:sicher'], [/^FALLNUMMER:10115/]);
   // ohne Tabelle: Etikett am Zeilenende gilt weiter für die Nummer darunter
   hat('Fallnummer⏎4711555', ['FALLNUMMER:4711555:sicher']);
+});
+
+// ---------------------------------------------------------------- Version 1.4.2: Lücken aus den Nebenbefunden von 1.4.1
+
+test('CSV mit zwei Spalten: in Anführungszeichen oder mit bekannten Köpfen eine Tabelle, Anführungszeichen nicht in der Stelle', () => {
+  for (const s of ['"Name","Fallnummer"⏎"Henrike Seefeld","4711555"', 'Name,Fallnummer⏎Henrike Seefeld,4711555', '"Name";"Fallnummer"⏎"Henrike Seefeld";"4711555"', 'Name;Fallnummer⏎Henrike Seefeld;4711555', 'Name|Fallnummer⏎Henrike Seefeld|4711555', 'Name⇥Fallnummer⏎Henrike Seefeld⇥4711555']) {
+    const f = hat(s, ['PATIENT:Henrike Seefeld:sicher', 'FALLNUMMER:4711555:sicher'], [/^ORT:/, /"/]);
+    assert.equal(f.length, 2, f.join(' | '));
+  }
+  // aus der Texterkennung: typografische Anführungszeichen, Leerzeichen nach dem Komma
+  hat('"Name", "Fallnummer”⏎"Ottilie Brennecke", "4712301"', ['PATIENT:Ottilie Brennecke:sicher', 'FALLNUMMER:4712301:sicher'], [/[”"]/]);
+  hat('"Name”","Fallnummer"⏎"Ottilie Brennecke","4712301"', ['PATIENT:Ottilie Brennecke:sicher', 'FALLNUMMER:4712301:sicher'], [/[”"]/]);
+  hat('„Name“,„Fallnummer“⏎„Ottilie Brennecke“,„4712301“', ['PATIENT:Ottilie Brennecke:sicher', 'FALLNUMMER:4712301:sicher'], [/[„“]/]);
+  // in Anführungszeichen mit einem unbekannten Kopf daneben
+  hat('"Name","Herkunft"⏎"Grace Okafor","Ghana"', ['PATIENT:Grace Okafor:sicher'], [/"/]);
+  // mehrere Zeilen
+  hat('"Name","Fallnummer"⏎"Henrike Seefeld","4711555"⏎"Klara Birkenfeld","4711556"', ['FALLNUMMER:4711555:sicher', 'FALLNUMMER:4711556:sicher']);
+});
+
+test('CSV mit zwei Spalten: Gegenproben – Text mit Komma bleibt Text', () => {
+  hat('Müller, Hans⏎Berlin, 12.03.2025', ['PERSON:Müller, Hans:wahrscheinlich', 'DATUM:12.03.2025:sicher']);
+  assert.deepEqual(funde('Äpfel, Birnen⏎Kirschen, Pflaumen'), []);
+  assert.deepEqual(funde('Kopfschmerzen, Übelkeit⏎Schwindel, Erbrechen'), []);
+  hat('Meier, K., Schulz, P.: Titel. Berlin, 2019.⏎Koch, R., Lang, T.: Anderes. Köln, 2020.', [], [/^(?:PATIENT|FALLNUMMER|ALTER):/]);
+  // ein bekannter Kopf allein (ohne zweite Zeile mit zwei Spalten) ist keine Tabelle
+  hat('Name, Fallnummer und Station fehlen.', [], [/^PATIENT:/]);
+});
+
+test('Spaltenkopf „Alter“: ab 90 ersetzt, darunter erhalten, nie ADRESSE', () => {
+  hat('Name⇥Alter⏎Henrike Seefeld⇥93', ['ALTER:93:sicher', 'PATIENT:Henrike Seefeld:sicher'], [/^ADRESSE:/]);
+  hat('Name⇥Alter⏎Henrike Seefeld⇥45', ['PATIENT:Henrike Seefeld:sicher'], [/^ADRESSE:/, /^ALTER:/, /45/]);
+  hat('Name⇥Alter (J.)⏎Henrike Seefeld⇥93 J.', ['ALTER:93:sicher'], [/^ADRESSE:/, /Alter/]);
+  hat('Name⇥Lebensalter⏎Henrike Seefeld⇥101', ['ALTER:101:sicher'], [/Lebensalter/]);
+  hat('Name;Alter⏎Henrike Seefeld;95⏎Klara Birkenfeld;67', ['ALTER:95:sicher'], [/67/, /^ADRESSE:/]);
+  hat('Alter: 93', ['ALTER:93:sicher']);
+  assert.deepEqual(funde('Alter: 45'), []);
+  // eine Straße "Alter Markt" bleibt eine Straße; über Zeilen und Tabulatoren hinweg keine
+  hat('Alter Markt 3, 50667 Köln', ['ADRESSE:Alter Markt 3:wahrscheinlich']);
+  hat('Alter⏎Klara Birkenfeld 93', [], [/^ADRESSE:Alter/]);
+  hat('Am⇥Kiesteich 23', [], [/^ADRESSE:Am/]);
+});
+
+test('Unbekannte Kopfwörter: Kopf erkannt, Kopfwort nie Person, Name darunter sicher', () => {
+  hat('Name⇥Jahr⏎Henrike Seefeld⇥1971', ['PATIENT:Henrike Seefeld:sicher'], [/Jahr/]);
+  hat('Name⇥IK⏎Henrike Seefeld⇥260512345', ['PATIENT:Henrike Seefeld:sicher', 'KRANKENKASSE:260512345:sicher'], [/:IK:/, /^PATIENTENNUMMER:/]);
+  hat('Name⇥Kasse⇥Status⏎Henrike Seefeld⇥AOK Bayern⇥entlassen', ['PATIENT:Henrike Seefeld:sicher', 'KRANKENKASSE:AOK Bayern:sicher'], [/Status|entlassen/]);
+  hat('Name⇥Kostenträger⇥Bemerkung⏎Henrike Seefeld⇥AOK⇥mobil', ['PATIENT:Henrike Seefeld:sicher'], [/Kostenträger|Bemerkung|mobil/]);
+  hat('Name⇥Aufnahme⇥Entlassung⇥Diagnose⏎Henrike Seefeld⇥12.03.2024⇥20.03.2024⇥Pneumonie', ['DATUM:12.03.2024:sicher', 'DATUM:20.03.2024:sicher'], [/Diagnose|Pneumonie|Aufnahme|Entlassung/]);
+  // ein Etikett und eine unbekannte kurze Überschrift
+  hat('Name⇥Herkunft⇥Besuch⏎Grace Okafor⇥Ghana⇥morgens', ['PATIENT:Grace Okafor:sicher'], [/Herkunft|Besuch/]);
+  // Gegenprobe Formular untereinander: "Name⇥Okafor" ist Etikett und Wert, kein Kopf
+  hat('Name⇥Okafor⏎Geburtsdatum⇥12.03.1971', ['PATIENT:Okafor:sicher', 'GEBURTSDATUM:12.03.1971:sicher']);
+  hat('Patient⇥Herr Okafor⏎Station⇥4B', ['PATIENT:Okafor:sicher', 'STATION:4B:sicher']);
+});
+
+test('Etikett allein in einer Zeile: ein Tabellenkopf darunter ist kein Wert', () => {
+  hat('Kostenträger:⏎Name;IK;Kasse;Status⏎Brennecke, Ottilie;108310400;AOK Niedersachsen;stationär',
+    ['PATIENT:Brennecke, Ottilie:sicher', 'KRANKENKASSE:108310400:sicher', 'KRANKENKASSE:AOK Niedersachsen:sicher'], [/Name|IK;|Status|stationär/]);
+  hat('Patient:⏎Name|Station⏎Henrike Seefeld|4B', ['PATIENT:Henrike Seefeld:sicher', 'STATION:4B:sicher'], [/:Name:/]);
+  // ein Wert darunter bleibt ein Wert
+  hat('Kostenträger:⏎AOK Bayern', ['KRANKENKASSE:AOK Bayern:sicher']);
+  hat('Kasse: Barmer', ['KRANKENKASSE:Barmer:sicher']);
 });

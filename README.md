@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.4.1
+npm install github:TDusberger/personendaten-erkennung#v1.4.2
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -94,6 +94,28 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.4.2** (Lücken in Tabellen geschlossen; Text ohne Tabelle unverändert)
+
+- **CSV mit zwei Spalten** (`"Name","Fallnummer"⏎"Henrike Seefeld","4711555"`) ist eine Tabelle, wenn alle Zellen der
+  Kopfzeile in Anführungszeichen stehen oder sie nur aus bekannten Spaltenköpfen besteht, und die nächste Zeile ebenfalls
+  zwei Spalten hat. Vorher fehlte die Nummer ganz. Anführungszeichen gehören nicht zur Stelle. Text mit Komma
+  („Müller, Hans“, „Berlin, 12.03.2025“, Aufzählungen, Literaturangaben) bleibt Text. Mit `;`, `|` und Tabulator
+  galten zwei Spalten schon vorher.
+- **Spaltenkopf „Alter“** (auch „Alter (J.)“, „Alter in Jahren“, „Lebensalter“) hat den Typ `ALTER`: Werte ab 90 werden
+  gemeldet (nur die Zahl), darunter nicht – wie im Fließtext. „Alter“ wird nicht mehr als Straße gelesen, wenn ein
+  Zeilenumbruch oder Tabulator folgt (Straßen mit Präposition: Wörter nur durch Leerzeichen getrennt).
+- **Kopfzeilen mit unbekannten Überschriften:** Eine Zeile mit einem Etikett mit Personenbezug und sonst nur kurzen
+  Wörtern (ohne Ziffern, höchstens zwei Wörter, kein Name, keine Anrede) gilt als Kopf, wenn die nächste Zeile wie eine
+  Zeile darunter aussieht (mindestens zwei Felder, höchstens so viele wie der Kopf, nicht mit einem Etikett beginnend).
+  Unbekannte Spalten haben keinen Typ; das Kopfwort ist nie eine Person.
+- Steht ein Etikett allein in einer Zeile („Kostenträger:“), ist ein Tabellenkopf darunter („Name;IK;Kasse;Status“) nicht
+  sein Wert und keine Kasse; die Tabelle wird erkannt.
+- **Neue Spaltenköpfe:** `IK`, `IK-Nr.`, `Institutionskennzeichen`, `Kassen-IK` (Typ `KRANKENKASSE`); ohne Typ: Jahr,
+  Monat, Quartal, Woche, Wochentag, Kategorie, Bezeichnung, Beschreibung, Vermerk, Gewicht, Größe, BMI, Blutgruppe,
+  Allergie(n), Fachabteilung, Fachbereich, Klinik, Aufnahmegrund, Einweisungsgrund, Verweildauer, Liegedauer,
+  Entlass(ungs)art, Pflegegrad, Kostenstelle, ICD, OPS, DRG, Summe, Gesamt, Preis, Kosten, Therapie, Erledigt,
+  Versicherungs-/Versichertenstatus.
 
 **1.4.1** (nur Typ und Sicherheit von Werten in Tabellen; außerhalb von Tabellen unverändert)
 
