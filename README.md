@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.5.1
+npm install github:TDusberger/personendaten-erkennung#v1.5.2
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -47,7 +47,7 @@ in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
 | Stufe | Richtschnur | Regeln |
 |---|---|---|
 | `sicher` | Prüfziffer stimmt, Feld mit Etikett („Name:“, „Pat.-Nr.“) oder Spaltenkopf, E-Mail, Telefon im Muster | `name-kontext:etikett`, `name-tabelle`, `name-kuerzel`, `datum-numerisch`, `datum-iso`, `datum-monatsname`, `geburtsdatum-kontext`, `alter-90`, `iban-pruefsumme`, `kvnr-pruefsumme`, `rvnr-pruefsumme`, `steuer-id-pruefsumme`, `kreditkarte-luhn`, `kvnr-label`, `svnr-label`, `fallnummer-kontext`, `patientennummer-kontext`, `auftragsnummer-kontext`, `vorgangsnummer-kontext`, `personalnummer-kontext`, `arztnummer-kontext`, `ausweis-kontext`, `ik-kontext`, `kontonummer-kontext`, `bankleitzahl-kontext`, `aktenzeichen-etikett`, `nummer-verfolgt`, `email`, `telefon-kontext`, `telefon-national`, `telefon-international`, `benutzer-kontext`, `passwort-kontext`, `schluessel-kontext`, `rechner-kontext`, `profil-adresse`, `ipv4`, `ipv6`, `plz-kontext`, `krankenkasse-woerterbuch`, `station`, `zimmer`, `merkmal-formular`, `arbeitgeber-etikett`, `einrichtung-etikett`, `tabelle-wert` |
-| `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-gruss`, `name-initiale`, `name-initialen`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-ungefaehr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-vor-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-ortsteil`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `einrichtung-haus`, `einrichtung-fach-ort`, `einrichtung-verein`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext` |
+| `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-gruss`, `name-initiale`, `name-initialen`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-ungefaehr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-vor-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-ortsteil`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `einrichtung-haus`, `einrichtung-fach-ort`, `einrichtung-verein`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext`, `einrichtung-etikett:teilweise`, `tabelle-wert:teilweise` |
 | `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `name-gruss:rolle`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet` |
 | wie die Person | Verfolgte Namen haben die Stufe der sichersten Erwähnung derselben Person | `name-verfolgt` |
 
@@ -56,7 +56,10 @@ in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
   `name-kontext:unbekannt` (nach Rolle, kein Namensteil in den Listen); `name-woerterbuch` (Nachname aus der Liste),
   `name-woerterbuch:unbekannt` (Nachname in keiner Liste), `name-woerterbuch:vorname` (Vorname allein);
   `ort-gemeinde:mehrdeutig` (Gemeinde, deren Name auch ein Wort ist); `…:vermutet` (Tabellenzeile ohne Tabulatoren, Spalte
-  nur vermutet).
+  nur vermutet); `einrichtung-etikett:teilweise` und `tabelle-wert:teilweise` (seit 1.5.2: Wert nach „Einrichtung:“/
+  „Träger:“ mit Eigenname oder Einrichtungswort, aber nicht beidem).
+- **Grundsatz seit 1.5.2:** `sicher` nur mit Etikett **und** einem Wert, der zum Etikett passt. Passt der Wert nicht (ein
+  Satz, eine Menge mit Einheit), gibt es keinen Fund.
 - Liegt ein Fund in einem Tabellenfeld passender Art (Etikett oder Spaltenkopf), ist er mindestens so sicher wie der
   Tabellenwert („Klara Birkenfeld“ unter „Name“: sicher, auch wenn die Namensregel allein unsicher wäre).
 
@@ -94,6 +97,40 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.5.2** (falsche Treffer aus Blindtests und Prüfsets; Gleichheitsbeweis gegen 1.5.1: Korpus, gelesene Texte aller
+Einlesewege und Lasttexte ohne geänderte Stelle)
+
+- **Etikett mit Satz als Wert:** Nach „Einrichtung:“ und „Träger:“ ist der Wert nur mit Einrichtungswort (oder
+  Rechtsform) **und** Eigenname sicher, mit einem von beiden wahrscheinlich (`einrichtung-etikett:teilweise`), sonst kein
+  Fund („Einrichtung: neue Möbel für das Büro“, „Einrichtung: siehe Anleitung“). „Träger“ nur mit einer Organisation als
+  Wert („Träger: Stahlträger HEB 200“ bleibt). Gleiches für Tabellenfelder der Spalte „Einrichtung“
+  (`tabelle-wert:teilweise`); unter „Beruf“ ist ein großgeschriebenes Sach- oder Fachwort kein Beruf.
+- **Zahl nach Durchwahl-, Proben- oder DVR-Etikett:** kein Fund, wenn eine Einheit, ein Zähl- oder Sachwort folgt
+  („App. 12 Tabletten“, „Probe 12345 Stück“, „DVR 123 Kanäle“). „App.“/„Apparat“ nur mit Telefonzusammenhang davor oder
+  mit der Zahl am Satz- oder Zeilenende, nie nach einem Artikel („Die Apparat 3000 Serie“). DVR mit mindestens 7 Ziffern.
+- **Einrichtungswort mit einem Wort danach** gilt für alle Einrichtungswörter (1.5.1 nur Praxis, Zentrum, Apotheke):
+  gewöhnliche Wörter und Zeitwörter mitten im Satz sind kein Name („Der Hotel Preis“, „Bäckerei Produkte“, „ins Haus
+  Montag“); am Satz- oder Zeilenende, vor Adresse oder „·“ und nach „in der/aus der“ bleibt der Name. Ein Artikel gehört
+  nie zur Stelle; „der Woche“, „des Monats“ gehören nicht zum Namen.
+- **Arbeitgeber:** Wetter-, Zustands- und Zeitwörter nach „bei“ sind nie ein Arbeitgeber („Fahrer bei Glatteis“).
+  „Techniker“ allein ist keine Krankenkasse.
+- **Berufe:** Sachen mit Berufsendung nicht („Treppenlifter“, „Halter“, „Filter“; „Reiter“ als Satzgegenstand einer
+  Sache). Neue Endungen -schmied, -macher, -bauer, -führer, -arbeiter, -händler, -leiter, -wart, -wirt, -meister u. a.;
+  Zeilenumbruch nach dem Auslöser erlaubt („zuletzt⏎Lagerarbeiterin“).
+- **Grußformel:** Komma nach der Formel; nach einem Vornamen aus der Liste darf der Nachname ein Ortsname sein
+  („Vielen Dank, Henrike Seefeld“ → PERSON, nicht ORT); mit Rolle danach auch ein unbekanntes zusammengesetztes Wort
+  („Danke, Ottokar Wiesengrund, Wohnbereich 2“, unsicher).
+- **Doppelinitial:** „H.-J. Krause“, „A.-K. Lindqvist“ ganz als Name.
+- **Titel und Dienststellung:** „Professor(in)“, „Doktor“, „Dozent(in)“ sind Titel, kein Name („Herrn Professor Dr. …“).
+  Dienststellung in Klammern nach einem Namen („(Chefarzt)“, „(Oberärztin)“, „(Stationsleitung)“) ist kein Beruf und
+  kein Ortszusatz. Sachwort nach Komma hinter Rolle oder Verwandtschaftswort ist kein Name („Oberarzt, Hernienzentrum“,
+  „Ehefrau, Pflegegrad 3“). Etikettwörter („Fall“) werden nie als Name verfolgt; Spaltenköpfe wie „Charge“, „Hersteller“,
+  „PZN“ neben „Name“ sind keine Person.
+- **Firmendaten:** Bank vor IBAN/BIC/Konto und Registergericht vor HRB/HRA sind keine Einrichtung („Sparkasse Freiburg ·
+  IBAN …“, „Amtsgericht Freiburg HRB 708114“). Vereinsname mit Gründungsjahr ist keine Adresse („FC Seefeld 08“).
+- **„Ort, Datum“** (`ort-datumszeile`) nur mit einem Ort aus den Listen, einer Ortsendung oder einem Wort, das kein
+  Sachwort ist („Chat Teams, 14.03.25“, „Telefonnotiz Pforte, 14.03.2025“ bleiben).
 
 **1.5.1** (Nachbesserungen zu den Blindtests; Gleichheitsbeweis gegen 1.5.0: Korpus und Lasttexte ohne geänderte Stelle,
 nur bei einem Namen nach einer Grußformel heißt die Regel jetzt `name-gruss` statt `name-woerterbuch`)

@@ -40,6 +40,7 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'datum-monat-jahr': 'wahrscheinlich',
   'datum-ungefaehr': 'wahrscheinlich',
   'einrichtung-etikett': 'sicher', // Wert nach "Einrichtung:", "Träger:" (seit 1.5.0)
+  'einrichtung-etikett:teilweise': 'wahrscheinlich', // Wert mit nur Einrichtungswort oder nur Eigennamen (seit 1.5.2)
   'einrichtung-haus': 'wahrscheinlich', // "ins Haus Morgenrot" im Wohn-/Pflegezusammenhang (seit 1.5.0)
   'einrichtung-fach-ort': 'wahrscheinlich', // "Radiologie am Markt Speyer" (seit 1.5.0)
   'einrichtung-verein': 'wahrscheinlich', // "TSV Unterau" (seit 1.5.0) // "Mitte Januar", "Ende Oktober 2025" (seit 1.5.0)
@@ -137,6 +138,7 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'beruf-kontext': 'wahrscheinlich',
   // Tabellen
   'tabelle-wert': 'sicher', // Wert nach Etikett oder unter Spaltenkopf
+  'tabelle-wert:teilweise': 'wahrscheinlich', // Wert passt nur zum Teil zum Typ (Einrichtung ohne Einrichtungswort oder Eigennamen, seit 1.5.2)
   'tabelle-wert:vermutet': 'unsicher', // Zeile ohne Tabulatoren unter einem Tabellenkopf: Spalte nur vermutet
 };
 

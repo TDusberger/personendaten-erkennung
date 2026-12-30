@@ -319,3 +319,54 @@ test('Etikett allein in einer Zeile: ein Tabellenkopf darunter ist kein Wert', (
   hat('Kostenträger:⏎AOK Bayern', ['KRANKENKASSE:AOK Bayern:sicher']);
   hat('Kasse: Barmer', ['KRANKENKASSE:Barmer:sicher']);
 });
+
+// Version 1.5.2: Rückmeldungen 21–28 (falsche Treffer mit v1.5.0, übersehene Stellen)
+const leer = (s: string) => assert.deepEqual(mitStufe(s), [], s);
+
+test('21: Etikett „Einrichtung:“/„Träger:“ mit einem Satz als Wert ist keine Einrichtung', () => {
+  leer('Einrichtung: neue Möbel für das Büro');
+  leer('Einrichtung: siehe Anleitung');
+  leer('Träger: Stahlträger HEB 200');
+});
+
+test('22: Zahl nach „App.“, „Apparat“, „Probe“, „DVR“ mit Einheit, Zählwort oder zu wenigen Ziffern', () => {
+  leer('App. 12 Tabletten täglich');
+  leer('Die Apparat 3000 Serie wird eingestellt.');
+  leer('Probe 12345 Stück entnommen');
+  leer('DVR 123 Kanäle');
+});
+
+test('23: Einrichtungswort mit gewöhnlichem Wort mitten im Satz ist keine Einrichtung', () => {
+  leer('Der Hotel Preis ist hoch.');
+  leer('Bäckerei Produkte im Angebot');
+  leer('Die Tagespflege Kosten steigen.');
+  leer('Die Bewohner kommen ins Haus Montag früh.');
+});
+
+test('24: Wetterwort nach „bei“ ist kein Arbeitgeber', () => {
+  leer('Fahrer bei Glatteis verunglückt');
+});
+
+test('25: Reiter (Register) und Treppenlifter sind keine Berufe', () => {
+  leer('Die Anzeige ist Reiter und Liste zugleich.');
+  leer('Sozialanamnese: Rollator, Treppenlifter');
+});
+
+test('26: Krankenkasse mit Punkt dahinter vollständig', () => {
+  hat('Versichert bei der BKK Talaue.', ['KRANKENKASSE:BKK Talaue:sicher']);
+});
+
+test('27: Schornsteinfeger und Hufschmied nach „arbeitet als“', () => {
+  hat('Er arbeitet als Schornsteinfeger.', ['BERUF:Schornsteinfeger:wahrscheinlich']);
+  hat('Er arbeitet als Hufschmied.', ['BERUF:Hufschmied:wahrscheinlich']);
+});
+
+test('28: Name nach Dankformel mit Komma, Nachname zugleich Ort; unbekannter Name mit Rolle danach', () => {
+  hat('Vielen Dank, Henrike Seefeld', ['PERSON:Henrike Seefeld:wahrscheinlich'], [/^ORT:/]);
+  hat('Danke, Ottokar Wiesengrund, Wohnbereich 2', ['PERSON:Ottokar Wiesengrund:unsicher']);
+});
+
+test('Zur Kenntnis: Spaltenkopf „Charge“ ist keine Person; „Techniker bei Siemens“ ist keine Krankenkasse', () => {
+  hat('Name⇥Charge⏎Klara Birkenfeld⇥X12', ['PATIENT:Klara Birkenfeld:sicher'], [/Charge/]);
+  hat('Techniker bei Siemens', ['ARBEITGEBER:Siemens:wahrscheinlich'], [/^KRANKENKASSE:/]);
+});

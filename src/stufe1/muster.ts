@@ -158,6 +158,12 @@ function profile(text: string, aus: Ausgabe) {
 const TEL_LABEL =
   /(?:tel(?:efon)?\.?(?:-?nr\.?)?|fon|phone|fax|telefax|mobil(?:nr\.?|nummer)?|handy(?:nr\.?)?|rufnummer|durchwahl|durchw\.|dw\.?|app\.|apparat|nebenstelle|kontakt|erreichbar(?: unter)?|nummer|rückruf(?: unter)?|notruf)(?![\p{L}])/giu;
 
+/**
+ * Einheit, Zähl- oder Sachwort direkt nach einer Zahl (seit 1.5.2): dann ist die Zahl eine Menge, keine Nummer
+ * ("App. 12 Tabletten", "Probe 12345 Stück", "DVR 123 Kanäle", "Apparat 3000 Serie")
+ */
+export const MENGE_DANACH = /^[ \t]*(?:stück|stk\.?|tabletten?|tbl\.?|tabl\.?|kapseln?|kps\.?|dragees?|tropfen|trpf\.?|hübe|hub|ampullen?|amp\.?|beutel|btl\.?|flaschen?|packungen?|pckg\.?|dosen|einheiten|ie\b|i\.e\.|mg\b|µg\b|mcg\b|ml\b|l\b|g\b|kg\b|mmol|%|prozent|‰|°|grad\b|mal\b|x\b|uhr\b|h\b|min\b|minuten?|sekunden?|stunden?|tage?n?\b|wochen?\b|monate?n?\b|jahre?n?\b|euro\b|eur\b|€|cent|personen|patient(?:en|innen)?|fälle|exemplare?|seiten?|punkte?|teile|artikel|serien?|modelle?|geräte?|kanäle|kanal|baureihe|reihe|version|watt|volt|bar\b|meter|km\b|cm\b|mm\b)(?![\p{L}])/iu;
+
 function ziffern(s: string): number {
   return (s.match(/\d/g) ?? []).length;
 }
@@ -177,8 +183,20 @@ function telefon(text: string, aus: Ausgabe) {
     if (/^\d{1,2}\.\d{1,2}\./.test(wert) || /^\d{1,2}:\d{2}/.test(wert)) continue;
     const z = ziffern(wert);
     // Durchwahl allein ("App. 2231", "DW 2231", "Apparat -2231", seit 1.5.0): 2–6 Ziffern direkt nach dem Etikett
-    const kurz = /^(?:durchw|dw|app|nebenstelle)/i.test(m[0]) && /^[ \t]*[:.]?[ \t]*$/.test(t[1]) && /^-?\d{2,6}$/.test(wert)
-      && !/^[ \t]*(?:uhr|h\b|min|mg|ml|%|[.,:]\d|mal\b|x\b|stück|tage?n?\b|wochen?\b|monate?n?\b|jahre?n?\b|stunden?\b|sekunden?\b|euro\b|€|prozent|personen|patient)/i.test(rest.slice(t[1].length + t[2].length));
+    const danach = rest.slice(t[1].length + t[2].length);
+    let kurz = /^(?:durchw|dw|app|nebenstelle)/i.test(m[0]) && /^[ \t]*[:.]?[ \t]*$/.test(t[1]) && /^-?\d{2,6}$/.test(wert)
+      && !MENGE_DANACH.test(danach) && !/^[.,:]\d/.test(danach);
+    // "App."/"Apparat" (auch Applikation, Gerät; seit 1.5.2): nur mit Telefonzusammenhang davor ("Tel.", "erreichbar",
+    // "unter", "Durchwahl", Klammer nach einem Namen) oder mit der Zahl am Satz- oder Zeilenende; "die Apparat 3000" nie
+    if (kurz && /^app/i.test(m[0])) {
+      const vor = text.slice(Math.max(0, m.index - 40), m.index);
+      const artikel = /(?:^|[^\p{L}])(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer)[ \t]+$/iu.test(vor);
+      const telefonVor = /(?:tel(?:efon)?\.?|fon|erreichbar|unter|durchwahl|rufnummer|\p{Lu}\p{Ll}+[ \t]*\()[^\n]{0,25}$/iu.test(vor);
+      const amEnde = /^[ \t]*(?:[.;,)][ \t]*)?(?:\r?\n|$)|^[ \t]*\)|^[ \t]*[.!?](?:[ \t]|$)/.test(danach);
+      // Telefonwort direkt danach ("bitte App. 4417 anrufen", "App. 4417 erreichbar")
+      const telefonNach = /^[ \t]+(?:anrufen|anruf|anrufbar|erreichbar|zurückrufen|rückruf|melden|wählen)(?![\p{L}])/iu.test(danach);
+      if (artikel || (!telefonVor && !amEnde && !telefonNach)) kurz = false;
+    }
     const durchwahl = /^-\d/.test(wert) || kurz;
     if (!durchwahl && (z < 5 || z > 16)) continue;
     // Abschließende Klammer ohne öffnende entfernen
@@ -328,7 +346,9 @@ const NUMMERN_REGELN: NummernRegel[] = [
   // Ohne "Nr." ("Probe ZT-26/08813", "Einsendung E/2611/447", seit 1.5.0): erst ab 5 Ziffern ("Probe 100 ml" bleibt)
   { typ: 'AUFTRAGSNUMMER', regel: 'auftragsnummer-kontext', minZiffern: 5, label: 'probe|einsendung' },
   { typ: 'VORGANGSNUMMER', regel: 'vorgangsnummer-kontext', minZiffern: 3,
-    label: 'rechnungs-?nr\\.?|rechnungsnummer|rechnung(?:\\s+nr\\.?)?|re-?nr\\.?|kunden-?nr\\.?|kundennummer|vertrags-?nr\\.?|vertragsnummer|bestell-?nr\\.?|bestellnummer|bestellung|matrikel-?nr\\.?|matrikelnummer|mitglieds-?nr\\.?|mitgliedsnummer|ticket(?:-?nr\\.?)?\\s*#?|vorgangs?-?nr\\.?|vorgangsnummer|vorgang|genehmigungs-?nr\\.?|genehmigungsnummer|autorisierungs-?nr\\.?|antrags-?nr\\.?|antragsnummer|aktenzeichen|az\\.?|referenz(?:nummer)?|ref\\.?-?nr\\.?|schadens?-?nr\\.?|schadennummer|bescheid-?nr\\.?|kostenzusage-?nr\\.?|dvr(?:-?nr\\.?)?|#' },
+    label: 'rechnungs-?nr\\.?|rechnungsnummer|rechnung(?:\\s+nr\\.?)?|re-?nr\\.?|kunden-?nr\\.?|kundennummer|vertrags-?nr\\.?|vertragsnummer|bestell-?nr\\.?|bestellnummer|bestellung|matrikel-?nr\\.?|matrikelnummer|mitglieds-?nr\\.?|mitgliedsnummer|ticket(?:-?nr\\.?)?\\s*#?|vorgangs?-?nr\\.?|vorgangsnummer|vorgang|genehmigungs-?nr\\.?|genehmigungsnummer|autorisierungs-?nr\\.?|antrags-?nr\\.?|antragsnummer|aktenzeichen|az\\.?|referenz(?:nummer)?|ref\\.?-?nr\\.?|schadens?-?nr\\.?|schadennummer|bescheid-?nr\\.?|kostenzusage-?nr\\.?|#' },
+  // Österreichisches Datenverarbeitungsregister: 7 Ziffern ("DVR 0012345"; "DVR 123 Kanäle" bleibt, seit 1.5.2)
+  { typ: 'VORGANGSNUMMER', regel: 'vorgangsnummer-kontext', minZiffern: 7, label: 'dvr(?:-?nr\\.?)?' },
   { typ: 'PERSONALNUMMER', regel: 'personalnummer-kontext', minZiffern: 3,
     label: 'personal-?nr\\.?|personalnummer|pers\\.?-?nr\\.?|mitarbeiter-?nr\\.?|mitarbeiternummer|dienstnummer|ma-?nr\\.?' },
   { typ: 'ARZTNUMMER', regel: 'arztnummer-kontext', minZiffern: 7,
@@ -364,6 +384,8 @@ function kontextNummern(text: string, aus: Ausgabe, gefundeneWerte: Map<string, 
     for (const m of text.matchAll(re)) {
       let wert = m[2].replace(/[./_-]+$/, '');
       if (ziffern(wert) < r.minZiffern) continue;
+      // Menge statt Nummer: Einheit oder Zählwort direkt nach der Zahl ("Probe 12345 Stück", seit 1.5.2)
+      if (/^\d+$/.test(wert.trim()) && MENGE_DANACH.test(text.slice(m.index + m[0].length - m[2].length + wert.trim().length, m.index + m[0].length - m[2].length + wert.trim().length + 20))) continue;
       if (/^\d{1,2}\.\d{1,2}\.(\d{2,4})?$/.test(wert)) continue; // Datum
       if (/^(?:0?[1-9]|1[0-2])[./-](?:19|20)\d{2}$/.test(wert)) continue; // Monat/Jahr ist ein Datum
       if (r.typ === 'AUSWEISNUMMER' && (!/\d/.test(wert) || !/[A-Z]/.test(wert))) continue;
@@ -564,7 +586,9 @@ function krankenkassen(text: string, aus: Ausgabe) {
   const namen = [...KRANKENKASSEN].sort((a, b) => b.length - a.length);
   const kurz = new Set(KRANKENKASSEN_KURZ.map((s) => s.toLowerCase()));
   for (const name of namen) {
-    const istKurz = kurz.has(name.toLowerCase()) || name.length <= 4;
+    // Ein Name, der zugleich Beruf oder gewöhnliches Wort ist ("Techniker bei Siemens"), braucht wie ein Kürzel den
+    // Versicherungszusammenhang (seit 1.5.2)
+    const istKurz = kurz.has(name.toLowerCase()) || name.length <= 4 || (!/\s/.test(name) && (W.berufe.has(normal(name)) || W.haeufig.has(normal(name))));
     const re = new RegExp(`(?<![\\p{L}\\p{N}-])${esc(name)}(?![\\p{L}\\p{N}])`, istKurz ? 'gu' : 'giu');
     for (const m of text.matchAll(re)) {
       if (istKurz) {

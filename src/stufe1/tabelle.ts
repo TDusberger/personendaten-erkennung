@@ -6,6 +6,8 @@
 // füllt danach nur die Teile des Werts, die keine andere Regel abgedeckt hat.
 import type { ErsetzTyp } from '../typen.ts';
 import { keineAllgemeineKennung } from './muster.ts';
+import { istBeruf, mitBerufsendung } from './beruf.ts';
+import { einrichtungsWert } from './orte.ts';
 import { W, istKeinName, normal, siehtWieSachwortAus } from './werkzeuge.ts';
 
 /** Kennnummer-Form (Ziffern ≥ 5 mit Buchstabe oder Bindestrich); dieselbe Regel wie in muster.ts. */
@@ -109,6 +111,8 @@ export interface Tabellenfeld {
   ende: number;
   /** Zeile ohne Tabulatoren unter einem Tabellenkopf: Spalte nur vermutet (seit 1.4.0) */
   vermutet?: boolean;
+  /** Wert passt nur zum Teil zum Typ: wahrscheinlich statt sicher (seit 1.5.2, Einrichtung ohne Einrichtungswort oder Eigennamen) */
+  teilweise?: boolean;
 }
 
 const PERSONEN = new Set<ErsetzTyp>(['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON']);
@@ -171,7 +175,7 @@ function felderMit(zeile: string, offset: number, d: Trenner): Feld[] {
 }
 
 /** Spaltenköpfe ohne Personenbezug (für das Erkennen von Kopfzeilen). */
-const SPALTENKOPF = /^(?:foto|bild|lichtbild|anmerkung|anmerkungen|notiz|notizen|sonstiges|termin|uhr|abteilung|bereich|funktion|rolle|position|klasse|gruppe|stand|zeit|uhrzeit|beginn|ende|saal|raum|nr\.?|nummer|id|geschlecht|m\/w(?:\/d)?|lfd\.? nr\.?|pos\.?|eingriff|op|prozedur|diagnose|diagnosen|befund|bemerkung|bemerkungen|hinweis|hinweise|leistung|ziffer|goä|ebm|betrag|menge|anzahl|faktor|medikament|wirkstoff|dosis|dosierung|einheit|wert|referenz|norm|status|priorität|art|typ|dauer|lagerung|seite|material|verfahren|untersuchung|frage|fragestellung|ergebnis|kommentar|bett\/zimmer|maßnahme|massnahme|maßnahmen|pflegemaßnahme|gabe|verabreichung|durchführung|kontrolle|verband|tag|schicht|dienst|jahr|monat|quartal|woche|wochentag|kategorie|bezeichnung|beschreibung|vermerk|vermerke|gewicht|größe|groesse|bmi|blutgruppe|allergie|allergien|fachabteilung|fachbereich|klinik|aufnahmegrund|einweisungsgrund|verweildauer|liegedauer|entlassart|entlassungsart|pflegegrad|kostenstelle|icd|ops|drg|summe|gesamt|preis|kosten|therapie|erledigt|versicherungsstatus|versichertenstatus)$/iu;
+const SPALTENKOPF = /^(?:foto|bild|lichtbild|anmerkung|anmerkungen|notiz|notizen|sonstiges|termin|uhr|abteilung|bereich|funktion|rolle|position|klasse|gruppe|stand|zeit|uhrzeit|beginn|ende|saal|raum|nr\.?|nummer|id|geschlecht|m\/w(?:\/d)?|lfd\.? nr\.?|pos\.?|eingriff|op|prozedur|diagnose|diagnosen|befund|bemerkung|bemerkungen|hinweis|hinweise|leistung|ziffer|goä|ebm|betrag|menge|anzahl|faktor|medikament|wirkstoff|dosis|dosierung|einheit|wert|referenz|norm|status|priorität|art|typ|dauer|lagerung|seite|material|verfahren|untersuchung|frage|fragestellung|ergebnis|kommentar|bett\/zimmer|maßnahme|massnahme|maßnahmen|pflegemaßnahme|gabe|verabreichung|durchführung|kontrolle|verband|tag|schicht|dienst|jahr|monat|quartal|woche|wochentag|kategorie|bezeichnung|beschreibung|vermerk|vermerke|gewicht|größe|groesse|bmi|blutgruppe|allergie|allergien|fachabteilung|fachbereich|klinik|aufnahmegrund|einweisungsgrund|verweildauer|liegedauer|entlassart|entlassungsart|pflegegrad|kostenstelle|icd|ops|drg|summe|gesamt|preis|kosten|therapie|erledigt|versicherungsstatus|versichertenstatus|charge|chargennummer|chargen-nr\.?|lot|verfall|verfallsdatum|haltbarkeit|hersteller|pzn|produkt|artikel|bestand|lagerort|ablauf|verbrauch|lieferung)$/iu;
 
 /** Unbekannte Spaltenüberschrift: kurz, ohne Ziffern, kein Name und keine Anrede ("Herkunft", "Visite") */
 function kurzesKopfwort(t: string): boolean {
@@ -201,7 +205,7 @@ function istKopfzeile(f: { text: string }[], naechste?: { text: string }[]): boo
 }
 
 /** Ist das Feld eine Spaltenüberschrift (Etikett oder bekannter Kopf)? Solche Felder sind nie selbst ein Wert. */
-function istKopfwort(t: string): boolean {
+export function istKopfwort(t: string): boolean {
   return !!typVon(t) || SPALTENKOPF.test(t.replace(/:$/, '').trim());
 }
 
@@ -331,7 +335,13 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
   }
   // Alter: nur die Zahl ist die Stelle ("93 J." → "93")
   for (const a of aus) if (a.typ === 'ALTER') a.ende = a.start + ALTER_AB_90.exec(text.slice(a.start, a.ende))![0].length;
-  return aus;
+  // Einrichtung: der Wert muss zum Typ passen; sicher nur mit Einrichtungswort und Eigennamen (seit 1.5.2)
+  return aus.filter((a) => {
+    if (a.typ !== 'EINRICHTUNG') return true;
+    const stufe = einrichtungsWert(text.slice(a.start, a.ende), a.etikett);
+    if (stufe === 'wahrscheinlich') a.teilweise = true;
+    return stufe !== null;
+  });
 
   /** Nächste Zeile (ohne Zeilenende) */
   function naechste(): string {
@@ -456,6 +466,14 @@ function pruefeWert(w: string, typ: ErsetzTyp): boolean {
   if (typ === 'ALTER') return ALTER_AB_90.test(w);
   // Einrichtung: großgeschrieben, mit mindestens einem Wort, das keine Gattung, Fachrichtung und kein Fachwort ist (seit 1.5.0)
   if (typ === 'EINRICHTUNG' && (!/^\p{Lu}/u.test(w) || w.split(/[\s-]+/).every((x) => !/^\p{Lu}/u.test(x) || W.einrichtung.has(normal(x)) || W.fach.has(normal(x)) || W.medizin.has(normal(x))))) return false;
+  // Beruf (seit 1.5.2): Besteht der Wert nur aus großgeschriebenen medizinischen oder gewöhnlichen Wörtern, die weder in
+  // den Berufslisten stehen noch eine Berufsendung haben, ist er kein Beruf ("Beruf: Fieber"); Angaben wie "arbeitslos" bleiben
+  if (typ === 'BERUF') {
+    const woerter = w.split(/[\s,/]+/).filter((x) => /^\p{L}/u.test(x));
+    const sachwort = (x: string) => /^\p{Lu}/u.test(x) && !istBeruf(x) && !mitBerufsendung(x) &&
+      (W.haeufig.has(normal(x)) || W.medizin.has(normal(x)) || W.fach.has(normal(x)) || W.wirkstoffe.has(normal(x)) || W.labor.has(normal(x)) || W.allgemein.has(normal(x)) || W.funktion.has(normal(x)));
+    if (woerter.length && woerter.every(sachwort)) return false;
+  }
   if (PERSONEN.has(typ)) {
     // Namen: Wörter groß (oder Titel/Initialen/Partikel), kein Satz
     const woerter = w.split(/\s+/);

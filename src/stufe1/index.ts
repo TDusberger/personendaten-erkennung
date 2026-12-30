@@ -131,6 +131,11 @@ function verbindeBildung(kandidaten: Kandidat[], gesperrt: (k: Kandidat) => bool
 }
 
 /** Begründung eines Tabellenwerts */
+/** Stufe eines Tabellenwerts: Spalte nur vermutet → unsicher, Wert passt nur zum Teil → wahrscheinlich, sonst sicher */
+function feldStufe(f: { vermutet?: boolean; teilweise?: boolean }): string | undefined {
+  return f.vermutet ? 'tabelle-wert:vermutet' : f.teilweise ? 'tabelle-wert:teilweise' : undefined;
+}
+
 function wertGrund(f: { etikett: string; vermutet?: boolean }): string {
   return f.vermutet ? `Wert in einer Tabellenzeile ohne Spaltenzuordnung, vermutlich „${f.etikett}“` : `Wert in einer Tabellenzeile nach „${f.etikett}“`;
 }
@@ -243,7 +248,7 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
     // Ein Fund passender Art in einem Feld mit Etikett oder Spaltenkopf ist mindestens so sicher wie der Tabellenwert
     for (const a of innen) {
       if (a.typ === f.typ || (PERSONEN.has(a.typ) && PERSONEN.has(f.typ))) {
-        a.sicherheit = sicherer(a.sicherheit ?? stufeVon(a.stufe ?? a.regel), stufeVon(f.vermutet ? 'tabelle-wert:vermutet' : 'tabelle-wert'));
+        a.sicherheit = sicherer(a.sicherheit ?? stufeVon(a.stufe ?? a.regel), stufeVon(feldStufe(f) ?? 'tabelle-wert'));
       }
     }
     if (nah.some((a) => !drin(a))) continue;
@@ -262,7 +267,7 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
       if (NUMMERNSPALTE.has(f.typ) && !/\d/.test(text.slice(s0, erste))) s0 = Math.max(s0, erste);
       if (innen.length > 1 || innen[0].start !== s0 || innen[0].ende !== e0) {
         for (const a of innen) raster.entferne(a);
-        raster.dazu({ ...innen[0], start: s0, ende: e0, regel: 'tabelle-wert', begruendung: wertGrund(f), entitaet: undefined, stufe: f.vermutet ? 'tabelle-wert:vermutet' : undefined, sicherheit: undefined });
+        raster.dazu({ ...innen[0], start: s0, ende: e0, regel: 'tabelle-wert', begruendung: wertGrund(f), entitaet: undefined, stufe: feldStufe(f), sicherheit: undefined });
       }
       continue;
     }
@@ -287,7 +292,7 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
       if (text.slice(s, e).split(/[\s/-]+/).every((w) => W.fach.has(normal(w)) || W.funktion.has(normal(w)))) continue;
       raster.dazu({
         typ: f.typ, start: s, ende: e, regel: 'tabelle-wert', prio: 0, begruendung: wertGrund(f),
-        stufe: f.vermutet ? 'tabelle-wert:vermutet' : undefined,
+        stufe: feldStufe(f),
         typAllgemein: PERSONEN.has(f.typ) ? typAllgemeinSpalte(f.etikett, f.typ as Parameters<typeof typAllgemeinSpalte>[1]) : undefined,
       });
     }
