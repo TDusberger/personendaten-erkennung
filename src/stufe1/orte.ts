@@ -135,6 +135,9 @@ function orteSonst(text: string, aus: Kandidat[], orte: Set<string>) {
   // "Mannheim, den 2. September 2025" / "Hirschberg, 15.10.2025" am Zeilenanfang
   for (const m of text.matchAll(/^[ \t]*([\p{Lu}][\p{L}-]+(?:[ \t][\p{Lu}][\p{L}-]+)?),[ \t]*(?:den[ \t]+)?\d{1,2}\./gmu)) {
     if (istKeinName(m[1].split(/\s/)[0])) continue;
+    // Vorname und Nachname vor dem Datum sind ein Etikett ("Margarete Birkenfeld, 03.04.1938"), kein Ort (seit 1.5.0)
+    const w = m[1].split(/[ \t]/);
+    if (w.length === 2 && W.vornamen.has(normal(w[0])) && !W.orte.has(normal(w[0])) && !W.gemeinden.has(normal(w[0]))) continue;
     const s = m.index + m[0].indexOf(m[1]);
     add(aus, 'ORT', s, s + m[1].length, 'ort-datumszeile', 'Ort in der Datumszeile („Ort, den …“)', 73);
     orte.add(m[1]);
@@ -232,7 +235,8 @@ function verfolgeOrte(text: string, aus: Kandidat[], orte: Set<string>) {
 }
 
 /** "Rheintalklinikum", "Kreiskrankenhaus", "Herzzentrum": Einrichtungswort als Wortende. */
-const EINRICHTUNGS_ENDUNG = /^\p{L}{3,}(?:klinikum|kliniken|klinik|praxis|krankenhaus|krankenhauses|zentrum|apotheke|spital|hospital|hospiz|ambulanz|stift)$/iu;
+// Seit 1.5.0 auch Residenz, Verbund, Netz, Heime und Pflegeformen ("Seniorenresidenz", "Laborverbund", "Praxisnetz", "Tagespflege")
+const EINRICHTUNGS_ENDUNG = /^\p{L}{3,}(?:klinikum|kliniken|klinik|praxis|krankenhaus|krankenhauses|zentrum|apotheke|spital|hospital|hospiz|ambulanz|stift|residenz|verbund|netz|netzwerk|(?:pflege|alten|senioren|wohn|kinder|jugend|behinderten)heim|(?:tages|kurzzeit|nacht|verhinderungs|intensiv)pflege)$/iu;
 export function istEinrichtungsKompositum(w: string): boolean {
   return EINRICHTUNGS_ENDUNG.test(w) && !W.fach.has(normal(w));
 }
@@ -251,11 +255,13 @@ function einrichtungen(text: string, aus: Kandidat[]) {
       const luecke = text.slice(t[j - 1].ende + (/^(St|Dr|Prof|med)$/.test(t[j - 1].text) && text[t[j - 1].ende] === '.' ? 1 : 0), t[j].start);
       if (luecke !== ' ' && luecke !== '-') break; // Feldgrenze (Tab, mehrere Leerzeichen, Zeilenumbruch) beendet den Namen
       const tj = t[j].text;
-      // Verbindungswörter: am, zum, zur, für, an der, auf der – nur, wenn danach ein großgeschriebenes Wort folgt
+      // Verbindungswörter: am, zum, zur, für, vom, von, der, des (seit 1.5.0: "Krankenhaus vom Roten Kreuz", "Klinikum der
+      // Universität …"), an der, auf der – nur, wenn danach ein großgeschriebenes Wort folgt
       const zweiteilig = /^(an|auf)$/.test(tj) && t[j + 1]?.text === 'der';
+      const verbindung = /^(am|zum|zur|für|vom|von|der|des)$/.test(tj);
       // Nach einem Personennamen ("Praxis Dr. Hagedorn zur Arthroskopie") endet der Name vor Verbindungswörtern
-      if ((/^(am|zum|zur|für)$/.test(tj) || zweiteilig) && mitTitel) break;
-      if (/^(am|zum|zur|für)$/.test(tj) || zweiteilig) {
+      if ((verbindung || zweiteilig) && mitTitel) break;
+      if (verbindung || zweiteilig) {
         const nach = t[j + (zweiteilig ? 2 : 1)];
         if (!nach || text.slice(t[j + (zweiteilig ? 1 : 0)].ende, nach.start) !== ' ' || !/^\p{Lu}/u.test(nach.text)) break;
         j += zweiteilig ? 2 : 1;
@@ -277,6 +283,8 @@ function einrichtungen(text: string, aus: Kandidat[]) {
         continue;
       }
       if (!/^\p{Lu}/u.test(tj) || /^(Herr|Frau|Herrn)$/.test(tj)) break;
+      // Großgeschriebenes Verbindungswort im Namen macht einen Eigennamen ("Gasthaus Zur Linde", "Residenz Am Park", seit 1.5.0)
+      if (/^(?:Am|Zum|Zur|Im|An|Auf|Vom)$/.test(tj) && t[j + 1] && text.slice(t[j].ende, t[j + 1].start) === ' ' && /^\p{Lu}\p{Ll}/u.test(t[j + 1].text)) eigen = true;
       if (!W.fach.has(normal(tj)) && !W.einrichtung.has(normal(tj)) && !istKeinName(tj)) eigen = true;
       if (/^(I|II|III|IV|V|VI)$/.test(tj)) { ende = t[j].ende; j++; continue; }
       ende = t[j].ende;
@@ -306,6 +314,16 @@ function einrichtungen(text: string, aus: Kandidat[]) {
     i = j - 1;
     void span;
   }
+  // Feld "Einrichtung:", "Träger:", "Betreuungsverein:" (seit 1.5.0); stärker als Rollenwörter im Wert ("Sozialdienst Lahntal")
+  for (const m of text.matchAll(/(?<![\p{L}])(?:einrichtung|pflegeeinrichtung|wohneinrichtung|träger|einrichtungsträger|betreuungsverein|heim|wohnheim|pflegeheim|pflegedienst)[ \t]*:[ \t]*(\p{Lu}[^\n\t,;()|]{1,60})/giu)) {
+    const wert = m[1].replace(/[ \t.]+$/, '');
+    if (wert.split(/[\s-]+/).every((x) => !/^\p{Lu}/u.test(x) || W.einrichtung.has(normal(x)) || W.fach.has(normal(x)) || W.medizin.has(normal(x)))) continue;
+    const s = m.index + m[0].length - m[1].length;
+    add(aus, 'EINRICHTUNG', s, s + wert.length, 'einrichtung-etikett', 'Wert nach „Einrichtung:“/„Träger:“', 67, true);
+  }
+  hausMitNamen(text, aus);
+  fachMitOrt(text, aus);
+  sportvereine(text, aus);
   // Unternehmen mit Rechtsform: "Schreinerei Brückner GmbH & Co. KG", "Wirth & Partner", "Kranich & Söhne GmbH"
   const firma = /(?<![\p{L}])((?:[\p{Lu}][\p{L}.-]*[ ]){0,4}?[\p{Lu}][\p{L}.-]*(?:[ ]&[ ]\p{Lu}[\p{L}-]+)?)[ ](GmbH(?:[ \t]&[ \t]Co\.?[ \t]KG)?|gGmbH|AG|KG|OHG|GbR|eG|e\.V\.|SE|UG(?:[ \t]\(haftungsbeschränkt\))?|&[ \t]Partner|&[ \t]Co\.?(?:[ \t]KG)?|und[ \t]Partner)(?![\p{L}])/gu;
   for (const m of text.matchAll(firma)) {
@@ -316,9 +334,82 @@ function einrichtungen(text: string, aus: Kandidat[]) {
   }
 }
 
+/** Großgeschriebener Eigenname, kein gewöhnliches, medizinisches oder Fachwort (Orte und Namen zählen als Eigenname) */
+function eigenname(w: string): boolean {
+  const n = normal(w);
+  if (!/^\p{Lu}\p{Ll}/u.test(w)) return false;
+  if (W.orte.has(n) || W.gemeinden.has(n) || W.nachnamen.has(n) || W.vornamen.has(n)) return true;
+  return !(W.haeufig.has(n) || W.medizin.has(n) || W.fach.has(n) || W.einrichtung.has(n) || W.wirkstoffe.has(n) || W.fachwoerter.has(n));
+}
+
+/**
+ * "Haus" mit Namen im Wohn- oder Pflegezusammenhang (seit 1.5.0): "ins Haus Morgenrot Waldstadt", "wohnt im Haus Sonnwend".
+ * Nicht "im Haus der Tochter", "Haus- und Facharzt", "Haus 3"; der Name ist kein gewöhnliches Wort, außer der Zusammenhang
+ * steht in derselben Zeile ("Umzug ins Haus Abendrot").
+ */
+function hausMitNamen(text: string, aus: Kandidat[]) {
+  const re = /(?<![\p{L}-])(?:(?:im|ins|vom|zum|aus[ \t]dem|in[ \t]das|in[ \t]dem|ans)[ \t]+|^[ \t]*)Haus[ \t]((?:\p{Lu}[\p{Ll}ß]+(?:-\p{Lu}[\p{Ll}ß]+)*)(?:[ \t]\p{Lu}[\p{Ll}ß]+(?:-\p{Lu}[\p{Ll}ß]+)*){0,2})(?![\p{L}-])/gmu;
+  const KONTEXT = /(?:wohn|lebt|leben|umzug|umgezogen|zieht|gezogen|einzug|heim|pflege|bewohner|senior|betreu|aufnahme|aufgenommen|verlegt|verlegung|entlass|unterbring|zurück)/iu;
+  for (const m of text.matchAll(re)) {
+    const woerter = m[1].split(/[ \t]/);
+    // Erstes Wort: Eigenname oder (mit Zusammenhang) ein gewöhnliches Substantiv als Hausname ("Haus Morgenrot")
+    const zeileStart = text.lastIndexOf('\n', m.index) + 1;
+    const zeileEnde = text.indexOf('\n', m.index + m[0].length);
+    const zeile = text.slice(zeileStart, zeileEnde < 0 ? text.length : zeileEnde);
+    if (!KONTEXT.test(zeile)) continue;
+    if (/^(?:Haus|Nummer|Nr|Arzt|Ärztin|Besuch|Termin|Tür|Eingang|Dach|Garten|Keller|Flur|Hof)$/u.test(woerter[0])) continue;
+    const n0 = normal(woerter[0]);
+    if (W.medizin.has(n0) || W.fach.has(n0) || W.einrichtung.has(n0) || W.wirkstoffe.has(n0) || W.funktion.has(n0)) continue;
+    // Weitere Wörter nur als Eigenname oder Ort ("Haus Morgenrot Waldstadt"); kein Satzteil ("Haus Lindenblüte Besuch")
+    let anzahl = 1;
+    while (anzahl < woerter.length && eigenname(woerter[anzahl])) anzahl++;
+    const wert = woerter.slice(0, anzahl).join(' ');
+    const start = m.index + m[0].length - m[1].length - 'Haus '.length;
+    add(aus, 'EINRICHTUNG', start, start + 'Haus '.length + wert.length, 'einrichtung-haus', 'Haus mit Namen im Wohn- oder Pflegezusammenhang', 64, true);
+  }
+}
+
+/**
+ * Fachrichtung mit Lage und Ort als Praxisname (seit 1.5.0): "Radiologie am Markt Speyer", "Orthopädie im Zentrum Worms".
+ * Ganz statt nur des Orts; nur mit Ort am Ende, nicht mit Stockwerk oder Einrichtung dazwischen ("Radiologie im 2. OG",
+ * "Neurologie im Klinikum Mannheim" bleibt bei der Einrichtungsregel).
+ */
+function fachMitOrt(text: string, aus: Kandidat[]) {
+  const re = /(?<![\p{L}-])(\p{Lu}[\p{Ll}]+)[ \t](?:am|im|an[ \t]der|zum|zur)[ \t](\p{Lu}[\p{Ll}ß]+)[ \t](\p{Lu}[\p{Ll}ß]+(?:-\p{Lu}[\p{Ll}ß]+)*)(?![\p{L}-])/gu;
+  for (const m of text.matchAll(re)) {
+    if (!W.fach.has(normal(m[1])) || !/(?:ie|in|ik|kunde|medizin|therapie|praxis)$/.test(normal(m[1]))) continue;
+    const mitte = normal(m[2]);
+    // "im Zentrum" ist hier die Lage ("Orthopädie im Zentrum Worms"), "im Klinikum" eine Einrichtung
+    if ((mitte !== 'zentrum' && (W.einrichtung.has(mitte) || istEinrichtungsKompositum(m[2]))) || W.fach.has(mitte) || /^(?:standort|campus|bereich|haus|gebaeude|erdgeschoss|obergeschoss|untergeschoss|stock|anschluss|rahmen|verlauf|vergleich|wesentlichen|allgemeinen|einzelnen|moment|jahr|monat|januar|februar|maerz|april|mai|juni|juli|august|september|oktober|november|dezember|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)$/.test(mitte)) continue;
+    const ort = m[3];
+    if (!(W.orte.has(normal(ort)) || W.gemeinden.has(normal(ort)))) continue;
+    add(aus, 'EINRICHTUNG', m.index, m.index + m[0].length, 'einrichtung-fach-ort', 'Praxisname aus Fachrichtung, Lage und Ort', 66, true);
+  }
+}
+
+/** Sportverein (seit 1.5.0): "SV Grünwiesen", "TSV Unterau", "FC Bergheim 08", "VfL Ostfeld 1921", "1. FC Talheim" */
+function sportvereine(text: string, aus: Kandidat[]) {
+  const re = /(?<![\p{L}\p{N}.-])((?:1\.[ \t]?)?(?:SV|TSV|FC|VfL|VfB|VfR|SC|SG|SpVgg|TuS|TV|TSG|DJK|ESV|BSC|FSV|SSV|TSC|SpG|JSG|ASV|MTV|KSV|PSV|RSV)[ \t](\p{Lu}[\p{Ll}ß]+(?:-\p{Lu}[\p{Ll}ß]+)*)(?:[ \t](?:\p{Lu}[\p{Ll}ß]+|\d{2}|(?:18|19|20)\d{2}))?)(?![\p{L}\p{N}-])/gu;
+  for (const m of text.matchAll(re)) {
+    // Abkürzung danach ist kein Vereinsname ("SV Nr. 123", "TV Std.")
+    if (!eigenname(m[2]) || m[2].length < 3 || text[m.index + m[1].indexOf(m[2]) + m[2].length] === '.') continue;
+    let wert = m[1];
+    const letztes = wert.split(/[ \t]/).pop()!;
+    if (letztes !== m[2] && /^\p{Lu}/u.test(letztes) && !eigenname(letztes)) wert = wert.slice(0, wert.length - letztes.length - 1);
+    add(aus, 'EINRICHTUNG', m.index, m.index + wert.length, 'einrichtung-verein', 'Sportverein mit Namen', 65, true);
+  }
+}
+
 function stationZimmer(text: string, aus: Kandidat[]) {
   const station = /(?<![\p{L}])(?:station|stat\.)[ \t]*:?[ \t]*((?=[\p{L}\d-]*\d)[\p{L}\d][\p{L}\d-]*(?:[ \t](?:Ost|West|Nord|Süd|Innere|Chirurgie|Neurologie|Kardiologie|Geriatrie|Psychiatrie|Pädiatrie|[A-Z](?![\p{L}])))?(?:[ \t]\([\p{Ll}]+\))?)/giu;
   for (const m of text.matchAll(station)) {
+    const s = m.index + m[0].length - m[1].length;
+    add(aus, 'STATION', s, s + m[1].length, 'station', 'Stationsbezeichnung', 55);
+  }
+  // Seit 1.5.0: Kürzel mit Leerzeichen ("Station G 3 B", "Station K 4") und Stationsarten ("Intensivstation K 2",
+  // "Wachstation W 1", "IMC 3", "Stroke Unit 2"); Großbuchstaben im Wert, Zahl allein nicht vor einer Einheit ("3 Tage")
+  const art = /(?<![\p{L}])(?:(?:[Ss]tation|Stat\.)|(?:Intensiv|Wach|Überwachungs|Normal|Kinder|Privat|Isolier|Aufnahme|Palliativ|Dialyse|Frühgeborenen|Neugeborenen|Wöchnerinnen|Entbindungs|Geriatrie|Psychiatrie|IMC-|ICU-|ITS-)station|IMC|ICU|ITS|Stroke[ -]Unit)[ \t]*:?[ \t]*(\p{Lu}{1,2}[ \t]?\d{1,2}[a-z]?(?:[ \t]\p{Lu}(?![\p{L}\d]))?(?![\p{L}\d])|\d{1,2}[a-z]?(?![\p{L}\d]|[.,:]\d|[ \t]*(?:Tage?n?|Wochen?|Monate?n?|Stunden?|Std\.|h\b|Uhr|mal|x\b|Mal|Jahre?n?|%|Betten|Patient)))/gu;
+  for (const m of text.matchAll(art)) {
     const s = m.index + m[0].length - m[1].length;
     add(aus, 'STATION', s, s + m[1].length, 'station', 'Stationsbezeichnung', 55);
   }
@@ -346,5 +437,37 @@ export function findeOrte(text: string, ziffern: Schutz[] = []): Kandidat[] {
   einrichtungen(text, aus);
   aus.push(...findeBildung(text));
   stationZimmer(text, aus);
+  ortZusatz(text, aus);
   return aus;
+}
+
+/**
+ * Ort mit Zusatz ganz (seit 1.5.0): "Neustadt an der Aisch", "Bad Hochberg am Main", "Weiler ob der Tauber"; ein Ort, der nur
+ * aus "Bad"/"Sankt"/"St." besteht, nimmt den Namen danach mit. Der Zusatz braucht einen großgeschriebenen Namen, der kein
+ * gewöhnliches, medizinisches oder Fachwort ist ("am Morgen", "an der Klinik" bleiben).
+ */
+let zusatzWoerter: Set<string> | null = null;
+/** Wörter, die in Gemeindenamen nach "am", "an der", "ob der" … stehen ("Main", "Donau", "Bodensee") */
+function zusatzWort(n: string): boolean {
+  if (!zusatzWoerter) {
+    zusatzWoerter = new Set();
+    for (const l of GEMEINDE_INDEX.values()) for (const { woerter } of l) for (let i = 1; i < woerter.length - 1; i++) if (/^(?:am|an|der|ob|im|in|bei|vor|unter)$/.test(woerter[i]) && !/^(?:am|an|der|ob|im|in|bei|vor|unter)$/.test(woerter[i + 1])) zusatzWoerter.add(woerter[i + 1]);
+  }
+  return zusatzWoerter.has(n);
+}
+
+function ortZusatz(text: string, aus: Kandidat[]) {
+  const name = (w: string) => /^\p{Lu}/u.test(w) && w.split('-').every((t) => W.orte.has(normal(t)) || W.gemeinden.has(normal(t)) || zusatzWort(normal(t)) || !(W.haeufig.has(normal(t)) || W.medizin.has(normal(t)) || W.fach.has(normal(t)) || W.einrichtung.has(normal(t))));
+  for (const k of aus) {
+    if (k.typ !== 'ORT') continue;
+    let ende = k.ende;
+    if (/^(?:Bad|Sankt|St\.)$/.test(text.slice(k.start, ende))) {
+      const n = /^[ \t](\p{Lu}[\p{L}]+(?:-\p{Lu}[\p{L}]+)*)(?![\p{L}])/u.exec(text.slice(ende));
+      if (!n || !name(n[1])) continue;
+      ende += n[0].length;
+    }
+    const z = /^[ \t](?:an[ \t]der|am|an|ob[ \t]der|im|in[ \t]der|vor[ \t]der|bei|unter[ \t]der)[ \t](\p{Lu}[\p{L}]+(?:-\p{Lu}[\p{L}]+)*)(?![\p{L}])/u.exec(text.slice(ende));
+    if (z && name(z[1])) ende += z[0].length;
+    k.ende = ende;
+  }
 }

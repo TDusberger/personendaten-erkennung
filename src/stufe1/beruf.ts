@@ -2,6 +2,8 @@
 import { W, istKeinName, istKlein, normal, tokens, type Kandidat } from './werkzeuge.ts';
 
 function istBeruf(wort: string): boolean {
+  // Wikidata-Liste (seit 1.5.0): genaue Form, männlich oder weiblich ("Raumausstatterin", "Glasbläserin")
+  if (W.berufeWikidata.has(normal(wort))) return true;
   const n = normal(wort).replace(/aerzt/g, 'arzt');
   const formen = [n, n.replace(/innen$/, ''), n.replace(/in$/, ''), n.replace(/in$/, 'e'), n.replace(/e$/, ''), n.replace(/r$/, '')];
   for (const f of formen) {
@@ -15,6 +17,30 @@ function istBeruf(wort: string): boolean {
 
 const KONTEXT = /(?:\bals|von beruf|beruf\s*:?|gelernte[rn]?|ausgebildete[rn]?|ehemalige[rn]?|pensionierte[rn]?|selbstständige[rn]?|selbständige[rn]?|\bist(?:\s+eine?)?|\bsind|\bwar(?:\s+eine?)?|jährige[rn]?|azubi|auszubildende[rn]?|ausbildung\s+zu[mr]|studiert|beruflich|tätig\s+als|arbeitet\s+als)\s+$/iu;
 const KLAMMER_NACH_NAME = /\p{L}[\p{L}'’-]+\s\($/u;
+
+/**
+ * Auslöser, nach denen auch ein Wort außerhalb der Listen mit Berufsendung ein Beruf ist (seit 1.5.0): "Beruf: Gleisbauerin",
+ * "arbeitet als Servicekraft", "zuletzt Hafenarbeiter", "Sozialanamnese: verheiratet, Bürokauffrau". Nicht nach "als", "ist",
+ * "früher" allein ("als Folge", "früher Raucher").
+ */
+const STARK = /(?:beruf[ \t]*:|von[ \t]+beruf|(?:arbeitet|tätig|beschäftigt|angestellt)[ \t]+als|zuletzt(?:[ \t]+als)?)[ \t]+$/iu;
+const SOZIAL = /(?:sozial(?:anamnese)?|soziales)[ \t]*:(?:[^\n]*?(?:[,;]|\bals))?[ \t]*(?:(?:gelernte[rn]?|ehemalige[rn]?|ehem\.|selbst(?:st)?ändige[rn]?)[ \t]+)?$/iu;
+const BERUF_ENDUNG = /(?:frau|mann|kraft|meister(?:in)?|helfer(?:in)?|schwester|pfleger(?:in)?|erin|er)$/;
+/** Keine Berufe trotz Endung: Lebensweise, Krankheit als Person, Familie, Herkunft ("Raucher", "Diabetiker", "Ehemann", "Italiener") */
+const KEIN_BERUF =
+  /(?:raucher|trinker|rentner|witwer?|vegetarier|veganer|iker|konsument|ehemann|ehefrau|jungfrau|lebensgefaehrt|mutter|vater|bruder|tochter|aner|ener|laender|patient|angehoerig|nachbar|partner|mitglied|teilnehmer|besucher|bewohner|traeger|spender|empfaenger)(?:in|innen)?$|^(?:schwester|halbschwester|stiefschwester|zwillingsschwester|mann|frau)$/;
+
+function mitBerufsendung(wort: string): boolean {
+  if (!/^\p{Lu}\p{Ll}{3,}/u.test(wort) || wort.length < 6) return false;
+  const n = normal(wort);
+  if (!BERUF_ENDUNG.test(n) || KEIN_BERUF.test(n)) return false;
+  // Gewöhnliche und medizinische Wörter ("Fieber", "Zucker", "Schulter") sind keine Berufe
+  if (W.haeufig.has(n) || W.medizin.has(n) || W.fachwoerter.has(n) || W.fach.has(n) || W.wirkstoffe.has(n) || W.labor.has(n)) return false;
+  // Herkunft ("Berliner", "Pfälzerin") und Namen
+  const stamm = n.replace(/(?:erin|er)$/, '');
+  if (W.orte.has(stamm) || W.gemeinden.has(stamm) || W.vornamen.has(n) || W.nachnamen.has(n)) return false;
+  return true;
+}
 const VERBINDUNG = /^[ \t]+(bei(?:[ \t]+(?:der|dem|den))?|am|im|an[ \t]+der|in[ \t]+der|in[ \t]+dem)[ \t]+/iu;
 
 function arbeitgeberAb(text: string, pos: number, kleinText: boolean): [number, number] | null {
@@ -53,10 +79,25 @@ export function findeBerufe(text: string, kleinText: boolean): Kandidat[] {
   const toks = tokens(text);
   for (let i = 0; i < toks.length; i++) {
     const t = toks[i];
-    if (!istBeruf(t.text)) continue;
     const davor = text.slice(Math.max(0, t.start - 40), t.start);
+    const zeile = text.slice(text.lastIndexOf('\n', t.start - 1) + 1, t.start).slice(-160);
+    const stark = STARK.test(davor) || SOZIAL.test(zeile);
+    const liste = istBeruf(t.text);
+    if (!liste && !(stark && mitBerufsendung(t.text))) continue;
     const klammer = KLAMMER_NACH_NAME.test(davor);
-    if (!KONTEXT.test(davor) && !klammer) continue;
+    if (!stark && !KONTEXT.test(davor) && !klammer) {
+      // Arbeitgeber nach einem Beruf ohne Auslöser (seit 1.5.0): "Lageristin bei Spedition Ostermann", "Verkäufer im Kaufhaus
+      // Lindner". Der Beruf selbst gilt nur im Kontext als BERUF (wie bisher). Der Arbeitgeber braucht einen Eigennamen
+      // ("Lehrer im Ruhestand", "Maurer bei der Firma" bleiben); nicht bei Heilberufen und Funktionen ("Oberarzt im Klinikum
+      // Mannheim": Einrichtung)
+      const n = normal(t.text);
+      if (!liste || !/^\p{Lu}/u.test(t.text) || W.funktion.has(n) || /(?:arzt|aerztin|pfleg|schwester|therapeut|hebamme|sanitaeter|apotheker|psycholog|chirurg|helfer)/.test(n)) continue;
+      const ag = arbeitgeberAb(text, t.ende, kleinText);
+      if (!ag || !/^[ \t]+(?:bei|im)[ \t]/.test(text.slice(t.ende, ag[0]))) continue;
+      if (!text.slice(ag[0], ag[1]).split(/[ \t]+/).some((w) => /^\p{Lu}\p{Ll}/u.test(w) && !istKeinName(w) && !W.haeufig.has(normal(w)) && !W.einrichtung.has(normal(w)))) continue;
+      aus.push({ typ: 'ARBEITGEBER', start: ag[0], ende: ag[1], regel: 'arbeitgeber-nach-beruf', begruendung: 'Arbeitgeber/Einrichtung nach Berufsangabe', prio: 67, wortbasiert: true });
+      continue;
+    }
     // Funktionsbezeichnung vor einem Namen ("Oberarzt Dr. Wolff") ist kein Beruf im Sinne der Sozialdaten
     if (/^[ \t]+(?:Dr\.|Prof\.|Herr|Frau|\p{Lu}\p{Ll}+[ \t]\p{Lu}\p{Ll})/u.test(text.slice(t.ende, t.ende + 30))) continue;
     let start = t.start;

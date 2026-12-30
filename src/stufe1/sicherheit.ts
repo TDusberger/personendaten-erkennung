@@ -23,7 +23,10 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'name-woerterbuch:unbekannt': 'unsicher', // Vorname aus der Liste, Nachname in keiner Liste
   'name-woerterbuch:vorname': 'unsicher', // Vorname allein
   'name-zwei-zeilen': 'wahrscheinlich',
+  'name-gruss': 'wahrscheinlich', // nach Gruß- oder Dankformel, ein Wort ist ein Vorname aus der Liste (seit 1.5.0)
+  'name-gruss:rolle': 'unsicher', // nach Gruß- oder Dankformel, kein Vorname aus der Liste, aber Rolle danach ("…, Pflege")
   'name-initiale': 'wahrscheinlich',
+  'name-initialen': 'wahrscheinlich', // nur Initialen nach "Patient(in)", "Pat.", "Fall 1:", Anrede ("Patientin G.H.", seit 1.5.0)
   'name-handzeichen': 'wahrscheinlich',
   'name-dienstkuerzel': 'wahrscheinlich',
   'name-kuerzel-klammer': 'wahrscheinlich',
@@ -35,6 +38,11 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'geburtsdatum-kontext': 'sicher',
   'alter-90': 'sicher',
   'datum-monat-jahr': 'wahrscheinlich',
+  'datum-ungefaehr': 'wahrscheinlich',
+  'einrichtung-etikett': 'sicher', // Wert nach "Einrichtung:", "Träger:" (seit 1.5.0)
+  'einrichtung-haus': 'wahrscheinlich', // "ins Haus Morgenrot" im Wohn-/Pflegezusammenhang (seit 1.5.0)
+  'einrichtung-fach-ort': 'wahrscheinlich', // "Radiologie am Markt Speyer" (seit 1.5.0)
+  'einrichtung-verein': 'wahrscheinlich', // "TSV Unterau" (seit 1.5.0) // "Mitte Januar", "Ende Oktober 2025" (seit 1.5.0)
   'datum-monat-jahr-numerisch': 'wahrscheinlich',
   'datum-teil': 'wahrscheinlich',
   'datum-jahreszeit': 'wahrscheinlich',
@@ -52,6 +60,7 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'iban-kontext': 'wahrscheinlich',
   'kvnr-kontext': 'wahrscheinlich',
   'rvnr-kontext': 'wahrscheinlich',
+  'svnr-label': 'sicher', // österreichische SVNR nach Etikett (seit 1.5.0)
   'steuer-id-kontext': 'wahrscheinlich',
   // Kennnummern mit eigenem Etikett
   'kvnr-label': 'sicher',

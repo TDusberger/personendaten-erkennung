@@ -156,7 +156,7 @@ function profile(text: string, aus: Ausgabe) {
 }
 
 const TEL_LABEL =
-  /(?:tel(?:efon)?\.?(?:-?nr\.?)?|fon|phone|fax|telefax|mobil(?:nr\.?|nummer)?|handy(?:nr\.?)?|rufnummer|durchwahl|dw\.?|kontakt|erreichbar(?: unter)?|nummer|rückruf(?: unter)?|notruf)(?![\p{L}])/giu;
+  /(?:tel(?:efon)?\.?(?:-?nr\.?)?|fon|phone|fax|telefax|mobil(?:nr\.?|nummer)?|handy(?:nr\.?)?|rufnummer|durchwahl|durchw\.|dw\.?|app\.|apparat|nebenstelle|kontakt|erreichbar(?: unter)?|nummer|rückruf(?: unter)?|notruf)(?![\p{L}])/giu;
 
 function ziffern(s: string): number {
   return (s.match(/\d/g) ?? []).length;
@@ -169,14 +169,17 @@ function telefon(text: string, aus: Ausgabe) {
     const ab = m.index + m[0].length;
     const rest = text.slice(ab, ab + 70);
     // Lücke ohne Ziffern und ohne Zeilenumbruch, dann Rufnummer
-    const t = /^([^\d\n+]{0,45}?)([+(]?\d[\d ()/.–-]{1,24}\d|-\d{2,6}\b)/u.exec(rest);
+    const t = /^([^\d\n+]{0,45}?)([+(]?\d[\d ()/.–-]{1,24}\d|-\d{2,6}\b|\d{2}(?!\d))/u.exec(rest);
     if (!t) continue;
     let wert = t[2].replace(/[ ./–-]+$/, '');
     const start = ab + t[1].length;
     // Nicht über ein Datum oder eine Uhrzeit laufen
     if (/^\d{1,2}\.\d{1,2}\./.test(wert) || /^\d{1,2}:\d{2}/.test(wert)) continue;
     const z = ziffern(wert);
-    const durchwahl = /^-\d/.test(wert);
+    // Durchwahl allein ("App. 2231", "DW 2231", "Apparat -2231", seit 1.5.0): 2–6 Ziffern direkt nach dem Etikett
+    const kurz = /^(?:durchw|dw|app|nebenstelle)/i.test(m[0]) && /^[ \t]*[:.]?[ \t]*$/.test(t[1]) && /^-?\d{2,6}$/.test(wert)
+      && !/^[ \t]*(?:uhr|h\b|min|mg|ml|%|[.,:]\d|mal\b|x\b|stück|tage?n?\b|wochen?\b|monate?n?\b|jahre?n?\b|stunden?\b|sekunden?\b|euro\b|€|prozent|personen|patient)/i.test(rest.slice(t[1].length + t[2].length));
+    const durchwahl = /^-\d/.test(wert) || kurz;
     if (!durchwahl && (z < 5 || z > 16)) continue;
     // Abschließende Klammer ohne öffnende entfernen
     if (wert.endsWith(')') && !wert.includes('(')) wert = wert.slice(0, -1);
@@ -319,9 +322,11 @@ const NUMMERN_REGELN: NummernRegel[] = [
   { typ: 'PATIENTENNUMMER', regel: 'patientennummer-kontext', minZiffern: 4,
     label: 'pid|pat\\.?-?id|patienten-?id|patienten-?nr\\.?|patientennummer|pat\\.?-?nr\\.?|mrn|piz|patienten-?nummer' },
   { typ: 'AUFTRAGSNUMMER', regel: 'auftragsnummer-kontext', minZiffern: 3,
-    label: 'auftrags?-?nr\\.?|auftragsnummer|auftrag|anforderungs-?nr\\.?|labor-?nr\\.?|proben-?nr\\.?|eingangs-?nr\\.?|order-?nr\\.?|mandatsref(?:erenz)?\\.?|befund-?nr\\.?|einsende-?nr\\.?' },
+    label: 'auftrags?-?nr\\.?|auftragsnummer|auftrag|anforderungs-?nr\\.?|anforderungsnummer|labor-?nr\\.?|labornummer|proben?-?nr\\.?|probennummer|eingangs-?nr\\.?|eingangsnummer|order-?nr\\.?|mandatsref(?:erenz)?\\.?|befund-?nr\\.?|befundnummer|einsende-?nr\\.?|einsendenummer|einsendungs-?nr\\.?|barcode(?:-?nr\\.?|nummer)?|proben-?id|proben-?barcode' },
+  // Ohne "Nr." ("Probe ZT-26/08813", "Einsendung E/2611/447", seit 1.5.0): erst ab 5 Ziffern ("Probe 100 ml" bleibt)
+  { typ: 'AUFTRAGSNUMMER', regel: 'auftragsnummer-kontext', minZiffern: 5, label: 'probe|einsendung' },
   { typ: 'VORGANGSNUMMER', regel: 'vorgangsnummer-kontext', minZiffern: 3,
-    label: 'rechnungs-?nr\\.?|rechnungsnummer|rechnung(?:\\s+nr\\.?)?|re-?nr\\.?|kunden-?nr\\.?|kundennummer|vertrags-?nr\\.?|vertragsnummer|bestell-?nr\\.?|bestellnummer|bestellung|matrikel-?nr\\.?|matrikelnummer|mitglieds-?nr\\.?|mitgliedsnummer|ticket(?:-?nr\\.?)?\\s*#?|vorgangs?-?nr\\.?|vorgangsnummer|vorgang|genehmigungs-?nr\\.?|genehmigungsnummer|autorisierungs-?nr\\.?|antrags-?nr\\.?|antragsnummer|aktenzeichen|az\\.?|referenz(?:nummer)?|ref\\.?-?nr\\.?|schadens?-?nr\\.?|schadennummer|bescheid-?nr\\.?|kostenzusage-?nr\\.?|#' },
+    label: 'rechnungs-?nr\\.?|rechnungsnummer|rechnung(?:\\s+nr\\.?)?|re-?nr\\.?|kunden-?nr\\.?|kundennummer|vertrags-?nr\\.?|vertragsnummer|bestell-?nr\\.?|bestellnummer|bestellung|matrikel-?nr\\.?|matrikelnummer|mitglieds-?nr\\.?|mitgliedsnummer|ticket(?:-?nr\\.?)?\\s*#?|vorgangs?-?nr\\.?|vorgangsnummer|vorgang|genehmigungs-?nr\\.?|genehmigungsnummer|autorisierungs-?nr\\.?|antrags-?nr\\.?|antragsnummer|aktenzeichen|az\\.?|referenz(?:nummer)?|ref\\.?-?nr\\.?|schadens?-?nr\\.?|schadennummer|bescheid-?nr\\.?|kostenzusage-?nr\\.?|dvr(?:-?nr\\.?)?|#' },
   { typ: 'PERSONALNUMMER', regel: 'personalnummer-kontext', minZiffern: 3,
     label: 'personal-?nr\\.?|personalnummer|pers\\.?-?nr\\.?|mitarbeiter-?nr\\.?|mitarbeiternummer|dienstnummer|ma-?nr\\.?' },
   { typ: 'ARZTNUMMER', regel: 'arztnummer-kontext', minZiffern: 7,
@@ -334,10 +339,16 @@ const NUMMERN_REGELN: NummernRegel[] = [
   { typ: 'KVNR', regel: 'kvnr-label', minZiffern: 9,
     label: 'kvnr|versicherten-?nr\\.?|versichertennummer|vers\\.?-?nr\\.?|krankenversichertennummer|kv-?nr\\.?',
     wert: '[A-Za-z]\\s?\\d{3}\\s?\\d{3}\\s?\\d{3}' },
+  // Österreichische Sozialversicherungsnummer (seit 1.5.0): 3 Ziffern, Prüfziffer, Geburtsdatum TTMMJJ ("SVNR 3318 120574");
+  // nach dem Etikett ohne Prüfung von Datum und Prüfziffer (verschrieben bleibt sie eine Personenkennung)
+  { typ: 'KVNR', regel: 'svnr-label', minZiffern: 10,
+    label: 'svnr|sv-?nr\\.?|sv-?nummer|vsnr|sozialversicherungs-?nr\\.?|sozialversicherungsnummer',
+    wert: '\\d{4}[ ]?\\d{6}(?!\\d)' },
 ];
 
 // Wert: Ziffern/Buchstaben mit - / . und Gruppen aus Ziffern mit Leerzeichen ("2025 0093 812")
-const STANDARD_WERT = '[A-Z0-9][A-Z0-9./_-]*(?: \\d{2,5})*';
+// Seit 1.5.0 auch Gruppen mit - oder / nach dem Leerzeichen ("LB 2207-118", "HX 4471/26"), nicht mit Punkt (Datum)
+const STANDARD_WERT = '[A-Z0-9][A-Z0-9./_-]*(?: \\d{2,5}(?:[/-]\\d+)*)*';
 const LUECKE = '(?:\\s*[:#=]\\s*|\\s+)(?:(?:der|des|von|vom|pat\\.|patientin|patient|nr\\.?|per)\\s+){0,3}(?:\\(\\s*nr\\s*)?';
 
 function kontextNummern(text: string, aus: Ausgabe, gefundeneWerte: Map<string, ErsetzTyp>) {
@@ -559,7 +570,13 @@ function krankenkassen(text: string, aus: Ausgabe) {
         const folgtBKK = /^[\s-]+\p{Lu}/u.test(text.slice(m.index + m[0].length, m.index + m[0].length + 3));
         if (!kontext && !(name === 'AOK' && folgtBKK)) continue;
       }
-      aus.push(k('KRANKENKASSE', m.index, m.index + m[0].length, 'krankenkasse-woerterbuch', 'Name einer Krankenversicherung', 70));
+      let ende = m.index + m[0].length;
+      // Kurzname mit Region oder Eigenname ("BKK Talaue", "IKK Nordwest-Mitte", seit 1.5.0); kein gewöhnliches Wort danach
+      if (istKurz && /^[A-Z]{2,4}$/.test(m[0])) {
+        const r = /^[ \t-](\p{Lu}[\p{Ll}ß]{2,}(?:-\p{Lu}[\p{Ll}ß]+)*)(?![\p{L}\p{N}.])/u.exec(text.slice(ende));
+        if (r && r[1].split('-').every((t) => /^(?:nord|süd|ost|west|mitte|nordwest|nordost|südwest|südost)$/i.test(t) || W.orte.has(normal(t)) || W.gemeinden.has(normal(t)) || !(W.haeufig.has(normal(t)) || W.medizin.has(normal(t)) || W.fach.has(normal(t)) || istEtikett(t) || /(?:ung|heit|keit|schaft|nis|tät|ion|ment|bogen|karte|schein|antrag|formular|nummer)$/.test(t)))) ende += r[0].length;
+      }
+      aus.push(k('KRANKENKASSE', m.index, ende, 'krankenkasse-woerterbuch', 'Name einer Krankenversicherung', 70));
     }
   }
   // "versichert bei (der) X", "Kasse: X"

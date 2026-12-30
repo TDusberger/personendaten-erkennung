@@ -69,6 +69,7 @@ const nachgeladen = {
   eponymeKatalog: new Set<string>(),
   englisch: new Set<string>(),
   namensbremse: new Set<string>(),
+  berufeWikidata: new Set<string>(),
 };
 let laden: Promise<void> | null = null;
 let bereit = false;
@@ -150,6 +151,10 @@ export const W = {
   get namensbremse(): Set<string> {
     return geladen(nachgeladen.namensbremse);
   },
+  /** Berufe aus Wikidata (CC0, normalisiert, männliche und weibliche Form; seit 1.5.0). Nur im Kontext als BERUF. Nachgeladen. */
+  get berufeWikidata(): Set<string> {
+    return geladen(nachgeladen.berufeWikidata);
+  },
   diagnosen: menge(DIAGNOSE_BEGRIFFE),
 };
 
@@ -169,13 +174,15 @@ export function ladeWoerterbuecher(): Promise<void> {
     import('../woerterbuecher/arzneimittel.ts'),
     import('../woerterbuecher/englisch.ts'),
     import('../woerterbuecher/namensbremse.ts'),
-  ]).then(([h, b1, b2, ema, t1, t2, am, en, nb]) => {
+    import('../woerterbuecher/berufe-wikidata.ts'),
+  ]).then(([h, b1, b2, ema, t1, t2, am, en, nb, bw]) => {
     for (const w of menge(h.HAEUFIGE_WOERTER)) nachgeladen.haeufig.add(w);
     for (const f of [b1, b2, ema, t1, t2]) vorderdekodiert(f.FACHWOERTER_KODIERT, nachgeladen.fachwoerter);
     vorderdekodiert(am.ARZNEIMITTEL_KODIERT, nachgeladen.arzneimittel);
     for (const w of b1.EPONYME_KATALOG.split(' ')) if (w) nachgeladen.eponymeKatalog.add(w);
     vorderdekodiert(en.ENGLISCH_KODIERT, nachgeladen.englisch);
     vorderdekodiert(nb.NAMENSBREMSE_KODIERT, nachgeladen.namensbremse);
+    vorderdekodiert(bw.BERUFE_WIKIDATA_KODIERT, nachgeladen.berufeWikidata);
     bereit = true;
   }).catch((fehler: unknown) => {
     // Fehlgeschlagenes Laden nicht merken: Der nächste Aufruf versucht es neu

@@ -14,6 +14,9 @@ Agentur Versorgungsamt Rentenversicherung DRV Berufsgenossenschaft Unfallkasse S
 Bank Kreissparkasse Stadtsparkasse Diakonie Caritas Sanitätshaus Physiotherapiepraxis Ergotherapiepraxis
 Logopädiepraxis Psychotherapiepraxis Dialysezentrum Blutspendedienst Rettungsdienst Wache Polizeirevier Polizeipräsidium
 Amtsgericht Landgericht Betreuungsgericht Notariat Kanzlei
+Seniorenresidenz Residenz Wohnstift Wohnpark Wohngruppe Tagespflege Kurzzeitpflege Pflegewohnheim Laborverbund Praxisnetz
+Ärztenetz Ärzteverbund Klinikverbund Praxisverbund Lebenshilfe Sozialwerk Betreuungsverein Spedition Kaufhaus Autohaus
+Gasthaus Gasthof Hotel Bäckerei Metzgerei Schreinerei Gärtnerei Druckerei Brauerei
 `);
 
 /** Wörter, die eine Fachabteilung oder Fachrichtung bezeichnen; diese bleiben erhalten. */

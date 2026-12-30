@@ -23,7 +23,8 @@ interface Etikett {
 
 const E = (re: string, typ: ErsetzTyp): Etikett => ({ re, typ });
 
-const KUERZEL_ETIKETT = 'kürzel|kuerzel|hz\\.?|handzeichen|visum|sign\\.?|signatur|durchgeführt von|durchgeführt|ausgeführt von|erledigt von|verabreicht von|gegeben von';
+// seit 1.5.0 auch Impfarzt, Unterschrift, geprüft/kontrolliert/erstellt/freigegeben von, abgezeichnet, Paraphe
+const KUERZEL_ETIKETT = 'kürzel|kuerzel|hz\\.?|handzeichen|visum|sign\\.?|signatur|durchgeführt von|durchgeführt|ausgeführt von|erledigt von|verabreicht von|gegeben von|impfarzt|impfärztin|impfende[rn]?|unterschrift|abgezeichnet(?: von)?|gegengezeichnet(?: von)?|geprüft von|kontrolliert von|erstellt von|freigegeben von|paraphe|arzt-?kürzel|arztkürzel|pflege-?kürzel';
 /** Spaltenkopf bzw. Etikett für Personenkürzel ("Kürzel", "Hz", "Handzeichen", "Visum", "Sign.", "durchgeführt von")? */
 export function istKuerzelEtikett(e: string): boolean {
   return new RegExp(`^(?:${KUERZEL_ETIKETT})$`, 'iu').test(e.trim().replace(/:$/, '').trim());
@@ -57,6 +58,8 @@ const ETIKETTEN: Etikett[] = [
   E('telefon|tel\\.?|telefonnummer|rufnummer|mobil|mobilnummer|handy|fax|kontakt telefon', 'TELEFON'),
   E('e-?mail|e-?mail-adresse|mail', 'EMAIL'),
   E('arbeitgeber(?:in)?|firma', 'ARBEITGEBER'),
+  // Seit 1.5.0: "Einrichtung: Wohngruppe Kastanie", "Träger: Lebenshilfe Westpfalz", "Betreuungsverein: …"
+  E('einrichtung|pflegeeinrichtung|wohneinrichtung|heim|pflegeheim|wohnheim|träger|einrichtungsträger|betreuungsverein|pflegedienst|ambulanter pflegedienst|zuweisende einrichtung|einweisende einrichtung|verein', 'EINRICHTUNG'),
   E('beruf|tätigkeit|ausgeübter beruf', 'BERUF'),
   E('aufnahmedatum|aufnahme am|aufnahme|entlassdatum|entlassungsdatum|entlassung am|entlassung|untersuchungsdatum|eingangsdatum|eingang|datum|befunddatum|op-datum|op-tag', 'DATUM'),
 ];
@@ -425,6 +428,8 @@ function pruefeWert(w: string, typ: ErsetzTyp): boolean {
   if (!/[\p{L}\p{N}]/u.test(w) || w.length > 80 || KEIN_WERT.test(w)) return false;
   // Alter: nur ab 90 ("93", "93 J."), darunter bleibt es stehen
   if (typ === 'ALTER') return ALTER_AB_90.test(w);
+  // Einrichtung: großgeschrieben, mit mindestens einem Wort, das keine Gattung, Fachrichtung und kein Fachwort ist (seit 1.5.0)
+  if (typ === 'EINRICHTUNG' && (!/^\p{Lu}/u.test(w) || w.split(/[\s-]+/).every((x) => !/^\p{Lu}/u.test(x) || W.einrichtung.has(normal(x)) || W.fach.has(normal(x)) || W.medizin.has(normal(x))))) return false;
   if (PERSONEN.has(typ)) {
     // Namen: Wörter groß (oder Titel/Initialen/Partikel), kein Satz
     const woerter = w.split(/\s+/);

@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.4.2
+npm install github:TDusberger/personendaten-erkennung#v1.5.0
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -46,9 +46,9 @@ in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
 
 | Stufe | Richtschnur | Regeln |
 |---|---|---|
-| `sicher` | Prüfziffer stimmt, Feld mit Etikett („Name:“, „Pat.-Nr.“) oder Spaltenkopf, E-Mail, Telefon im Muster | `name-kontext:etikett`, `name-tabelle`, `name-kuerzel`, `datum-numerisch`, `datum-iso`, `datum-monatsname`, `geburtsdatum-kontext`, `alter-90`, `iban-pruefsumme`, `kvnr-pruefsumme`, `rvnr-pruefsumme`, `steuer-id-pruefsumme`, `kreditkarte-luhn`, `kvnr-label`, `fallnummer-kontext`, `patientennummer-kontext`, `auftragsnummer-kontext`, `vorgangsnummer-kontext`, `personalnummer-kontext`, `arztnummer-kontext`, `ausweis-kontext`, `ik-kontext`, `kontonummer-kontext`, `bankleitzahl-kontext`, `aktenzeichen-etikett`, `nummer-verfolgt`, `email`, `telefon-kontext`, `telefon-national`, `telefon-international`, `benutzer-kontext`, `passwort-kontext`, `schluessel-kontext`, `rechner-kontext`, `profil-adresse`, `ipv4`, `ipv6`, `plz-kontext`, `krankenkasse-woerterbuch`, `station`, `zimmer`, `merkmal-formular`, `arbeitgeber-etikett`, `tabelle-wert` |
-| `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-initiale`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext` |
-| `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet` |
+| `sicher` | Prüfziffer stimmt, Feld mit Etikett („Name:“, „Pat.-Nr.“) oder Spaltenkopf, E-Mail, Telefon im Muster | `name-kontext:etikett`, `name-tabelle`, `name-kuerzel`, `datum-numerisch`, `datum-iso`, `datum-monatsname`, `geburtsdatum-kontext`, `alter-90`, `iban-pruefsumme`, `kvnr-pruefsumme`, `rvnr-pruefsumme`, `steuer-id-pruefsumme`, `kreditkarte-luhn`, `kvnr-label`, `svnr-label`, `fallnummer-kontext`, `patientennummer-kontext`, `auftragsnummer-kontext`, `vorgangsnummer-kontext`, `personalnummer-kontext`, `arztnummer-kontext`, `ausweis-kontext`, `ik-kontext`, `kontonummer-kontext`, `bankleitzahl-kontext`, `aktenzeichen-etikett`, `nummer-verfolgt`, `email`, `telefon-kontext`, `telefon-national`, `telefon-international`, `benutzer-kontext`, `passwort-kontext`, `schluessel-kontext`, `rechner-kontext`, `profil-adresse`, `ipv4`, `ipv6`, `plz-kontext`, `krankenkasse-woerterbuch`, `station`, `zimmer`, `merkmal-formular`, `arbeitgeber-etikett`, `einrichtung-etikett`, `tabelle-wert` |
+| `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-gruss`, `name-initiale`, `name-initialen`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-ungefaehr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `einrichtung-haus`, `einrichtung-fach-ort`, `einrichtung-verein`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext` |
+| `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `name-gruss:rolle`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet` |
 | wie die Person | Verfolgte Namen haben die Stufe der sichersten Erwähnung derselben Person | `name-verfolgt` |
 
 - Unterfälle (`regel:unterfall`) ändern nur die Stufe, nicht das Feld `regel`: `name-kontext:etikett` (nach „Name:“,
@@ -94,6 +94,42 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.5.0** (Lücken aus Blindtests; allgemeine Regeln, Gleichheitsbeweis gegen 1.4.2 auf Korpus und Lasttexten ohne Änderung)
+
+- **Einrichtungen:** neue Einrichtungswörter und -endungen (Residenz, Wohnstift, Wohngruppe, Tages-/Kurzzeitpflege, Heime,
+  Verbund, Netz, Lebenshilfe, Sozialwerk, Betreuungsverein, Spedition, Kaufhaus, Autohaus, Gasthaus/-hof, Hotel,
+  Handwerksbetriebe); Verbindungswörter „vom“, „von“, „der“, „des“ im Namen („Krankenhaus vom Roten Kreuz St. Agnes“);
+  großgeschriebenes „Am/Zum/Zur“ im Namen ist Eigenname („Gasthaus Zur Linde“, „Residenz Am Park“). Neue Regeln:
+  `einrichtung-etikett` (Wert nach „Einrichtung:“, „Träger:“, „Betreuungsverein:“, „Pflegedienst:“; auch als
+  Spaltenkopf), `einrichtung-haus` („ins Haus Morgenrot“ nur im Wohn- oder Pflegezusammenhang derselben Zeile; nicht
+  „im Haus der Tochter“), `einrichtung-fach-ort` (Fachrichtung + am/im + Name + Ort: „Radiologie am Markt Speyer“ ganz;
+  nicht mit Stockwerk, Monat, Wochentag oder Einrichtung dazwischen), `einrichtung-verein` (SV, TSV, FC, VfL … + Name,
+  optional Jahr). Arbeitgeber nach einem Beruf aus der Liste auch ohne „als“ („Lageristin bei Spedition Ostermann“),
+  nur mit Eigenname und nicht nach Heilberufen und Funktionen; der Beruf selbst bleibt kontextgebunden.
+- **Personen:** Titel + Initiale + Nachname ist auch vor einem medizinischen Wort ein Arzt („Dr. med. K. Herz“).
+  `name-gruss`: zwei Wörter nach einer Dank- oder Grußformel am Zeilenanfang – mit Vorname aus der Liste wahrscheinlich,
+  sonst nur mit Rolle danach („, Wohnbereich 2“, „(Nachtdienst)“) und dann unsicher. `name-initialen`: mindestens zwei
+  Initialen mit Punkt nach „Patient(in)“, „Pat.“, „Proband(in)“, „Fall 2:“, „Fallbeispiel 3:“ oder Anrede („Patientin
+  G.H.“, „Fall 1: K.M.“, „Herr F.T.“); ohne Punkte nicht (Abkürzungen). Neue Kürzelspalten: Impfarzt/-ärztin,
+  Unterschrift, abgezeichnet/gegengezeichnet/geprüft/kontrolliert/erstellt/freigegeben von, Paraphe, Arzt-/Pflegekürzel.
+  Auf einem Etikett oder Armband gilt ein Nachname, der auch Ort ist, als Name (wie allein).
+- **Nummern:** Werte mit Leerzeichen und `-`/`/` danach ganz („LB 2207-118“, „HX 4471/26“); neue Etiketten Probennummer,
+  Labornummer, Befund-, Eingangs-, Anforderungs-, Einsendenummer, Barcode, Proben-ID; „Probe“ und „Einsendung“ ohne
+  „Nr.“ ab fünf Ziffern. Durchwahl allein (2–6 Ziffern direkt nach „App.“, „Apparat“, „Durchwahl“, „DW“,
+  „Nebenstelle“) ist `TELEFON`. Österreichische SVNR (4 + 6 Ziffern) nach „SVNR“, „SV-Nr.“, „VSNR“,
+  „Sozialversicherungsnummer“ ist `KVNR` (`svnr-label`); „DVR“ ist eine Vorgangsnummer.
+- **Stationen** mit Leerzeichen und Stationsarten: „Station G 3 B“, „Intensivstation K 2“, „Wachstation W 1“, „IMC 3“,
+  „Stroke Unit 2“; eine Zahl allein nicht vor „Tage“, „Uhr“ … („auf der 7“ bleibt).
+- **Berufe:** neue Liste aus Wikidata (CC0, rund 7 000 Formen, nachgeladen). Nach „Beruf:“, „arbeitet/tätig als“,
+  „zuletzt“ und in „Sozialanamnese:“ (Aufzählung) zählt auch ein Wort mit Berufsendung (-frau, -mann, -kraft, -meister,
+  -helfer, -schwester, -pfleger, -erin, -er), das kein gewöhnliches, medizinisches oder Herkunftswort ist („Raucher“,
+  „Diabetiker“, „Witwer“, „Italiener“, „Fieber“ bleiben).
+- **Ganze Stellen statt Teile:** Ort mit Zusatz („Neustadt an der Aisch“, „Bad Hochberg am Main“; der Zusatz ist ein
+  Name aus den Gemeindenamen oder kein gewöhnliches Wort), „Bad“/„Sankt“ mit dem Namen danach, Kasse mit Region
+  („BKK Talaue“, „IKK Nordwest-Mitte“, nicht „AOK Bescheinigung“).
+- **Zeit:** „Mitte Januar“, „Ende Okt. 2025“ sind `DATUM` (`datum-ungefaehr`, wird wie bisher verschoben); „Mitte des
+  Monats“ bleibt (relativ).
 
 **1.4.2** (Lücken in Tabellen geschlossen; Text ohne Tabelle unverändert)
 
@@ -237,6 +273,7 @@ gehören nach `.cache/woerterbuecher/` und **nie ins Repository**. Einzelheiten 
 | `npm run englisch:erzeugen` | `scowl/scowl-2020.12.07/` | [SourceForge](https://downloads.sourceforge.net/wordlist/scowl-2020.12.07.tar.gz), entpacken |
 | `npm run namensbremse:erzeugen` | Vor- und Familiennamen aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu |
 | `npm run arzneimittel:erzeugen` | Arzneimittel und Wirkstoffe aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu; braucht die Rohdaten der Namensbremse |
+| `npm run berufe:erzeugen` | Berufe und Tätigkeiten aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu |
 
-Reihenfolge: woerterbuecher → fachwoerter → englisch → namensbremse → arzneimittel, jeweils auch, wenn sich eine vorher erzeugte oder eine
+Reihenfolge: woerterbuecher → fachwoerter → englisch → namensbremse → arzneimittel → berufe, jeweils auch, wenn sich eine vorher erzeugte oder eine
 handgepflegte Namensliste ändert. Danach Quelle und Stand in `src/quellen.ts` nachführen und `npm run lizenzen:schreiben`.

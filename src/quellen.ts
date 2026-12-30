@@ -67,6 +67,16 @@ export const QUELLEN: Quelle[] = [
     dateien: ['namensbremse.ts'],
   },
   {
+    was: 'Berufsbezeichnungen',
+    quelle: 'Wikidata, deutsche Bezeichnungen und weibliche Formen (P2521) der Datenobjekte „Beruf“ (Q28640) und „Tätigkeit“ (Q12737077)',
+    stand: 'Abruf 29.12.2026',
+    lizenz: 'Creative Commons Zero 1.0 (CC0, gemeinfrei)',
+    url: 'https://creativecommons.org/publicdomain/zero/1.0/deed.de',
+    bearbeitet:
+      'nur Einzelwörter in lateinischer Schrift; Tätigkeits- und Sachwörter, Rollen („Spenderin“), Funktionen, medizinische Fachwörter außer Heilberufen und häufige Wörter ohne Berufsendung entfernt; gilt nur im Kontext („Beruf:“, „arbeitet als“) als Beruf',
+    dateien: ['berufe-wikidata.ts'],
+  },
+  {
     was: 'Medizinisches Fachwörterbuch: Diagnosen- und Prozedurenwörter',
     quelle:
       'ICD-10-GM Version 2026 Alphabetisches Verzeichnis und OPS Version 2027 Alphabetisches Verzeichnis, herausgegeben vom Bundesinstitut für Arzneimittel und Medizinprodukte (BfArM) im Auftrag des Bundesministeriums für Gesundheit (BMG) unter Beteiligung der Arbeitsgruppe ICD des Kuratoriums für Fragen der Klassifikation im Gesundheitswesen (KKG). Das ICD-Alphabet ist auf Basis des Diagnosenthesaurus des Zentralinstituts für die kassenärztliche Versorgung (Zi), Berlin, entstanden. Die Erstellung erfolgt unter Verwendung der maschinenlesbaren Fassung des BfArM.',

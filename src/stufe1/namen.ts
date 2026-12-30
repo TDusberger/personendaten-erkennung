@@ -187,7 +187,7 @@ interface Erwaehnung {
   stufe?: string;
 }
 
-function wortTyp(w: string, kleinErlaubt: boolean, allgemeinErlaubt: boolean, grossErlaubt: boolean, nachVorname = false): 'name' | 'initial' | null {
+function wortTyp(w: string, kleinErlaubt: boolean, allgemeinErlaubt: boolean, grossErlaubt: boolean, nachVorname = false, nachInitiale = false): 'name' | 'initial' | null {
   if (/^\p{Lu}\.$/u.test(w)) return 'initial';
   const n = normal(w);
   if (W.funktion.has(n)) return null;
@@ -201,7 +201,11 @@ function wortTyp(w: string, kleinErlaubt: boolean, allgemeinErlaubt: boolean, gr
   if ((W.eponyme.has(n) || W.produkte.has(n)) && !imWB && !nachVorname && !allgemeinErlaubt) return null;
   // Abkürzungen ("GERD") sind in Großbuchstaben geschrieben; "Gerd" aus der Namensliste bleibt ein Name
   const abkuerzung = W.abk.has(n) && !(imWB && !/^\p{Lu}+$/u.test(w));
-  if (W.wirkstoffe.has(n) || W.labor.has(n) || W.medizin.has(n) || W.fach.has(n) || W.einrichtung.has(n) || abkuerzung) return null;
+  if (W.einrichtung.has(n)) return null;
+  // Nach Anrede/Titel und Initiale ("Dr. med. K. Herz", "Frau B. Niere") ist das Wort der Nachname, auch wenn es ein
+  // medizinisches Wort oder ein Wirkstoff ist (seit 1.5.0)
+  if (nachInitiale) return 'name';
+  if (W.wirkstoffe.has(n) || W.labor.has(n) || W.medizin.has(n) || W.fach.has(n) || abkuerzung) return null;
   if (!allgemeinErlaubt && W.allgemein.has(n) && !W.nachnamen.has(n)) return null;
   if (W.allgemein.has(n) && /^(Herr|Frau|Herrn|Patient|Patientin|Kollege|Kollegin|Station|Zimmer|Datum|Name|Vorname|Nachname|Tel|Telefon)$/i.test(w)) return null;
   return 'name';
@@ -304,8 +308,9 @@ function leseName(
     // Direkt nach einem Vornamen aus der Liste ist ein unbekanntes Wort mit solcher Endung der Nachname
     // ("Sebastian Kleinhenz", "Anna Lorenz"), außer es ist ein bekanntes Sach- oder Fachwort
     const nachnameNachVorname = vorherVorname && !W.haeufig.has(normal(w)) && !W.fachwoerter.has(normal(w)) && !W.diagnosen.has(normal(w)) && !istKeinName(w);
-    if (teile.length > 0 && NOMEN_ENDUNG.test(w) && !W.nachnamen.has(normal(w)) && !W.vornamen.has(normal(w)) && !nachnameNachVorname) break;
-    const t = wortTyp(w, klein, allgemeinErlaubt, !!a.etikett || teile.length > 0, vorherVorname);
+    const nachInitiale = allgemeinErlaubt && teile.length > 0 && /^\p{Lu}\.$/u.test(teile[teile.length - 1]) && /^\p{Lu}\p{Ll}/u.test(w);
+    if (teile.length > 0 && NOMEN_ENDUNG.test(w) && !W.nachnamen.has(normal(w)) && !W.vornamen.has(normal(w)) && !nachnameNachVorname && !nachInitiale) break;
+    const t = wortTyp(w, klein, allgemeinErlaubt, !!a.etikett || teile.length > 0, vorherVorname, nachInitiale);
     if (!t) break;
     // Zusammengesetzte Begriffe mit medizinischem Teil ("Wilson-Syndrom") sind keine Namen
     if (w.includes('-') && w.split('-').some((x) => W.medizin.has(normal(x)) || W.fach.has(normal(x)) || /^(syndrom|krankheit|zeichen|test|score|index|ring|typ)$/i.test(x))) break;
@@ -553,7 +558,8 @@ function nachnameIstOrt(text: string, start: number, ende: number, nachname: str
   const zeileNach = text.slice(ende, (text.indexOf('\n', ende) + 1 || text.length + 1) - 1);
   const allein = (/^[ \t]*$/.test(zeileVor) || /(?:\t| {2})$/.test(zeileVor)) && (/^[ \t,]*\r?$/.test(zeileNach) || /^(?:\t| {2})/.test(zeileNach));
   const unterschrift = GRUSS_DAVOR.test(text.slice(Math.max(0, start - 160), start));
-  if (allein || unterschrift) return true;
+  // Auf einem Etikett oder Armband (Name am Feldanfang, Nummer oder Geburtsdatum dahinter) wie allein (seit 1.5.0)
+  if (allein || unterschrift || feldlage(text, start, ende) === 'etikett') return true;
   return vornameKlar && !stadt;
 }
 
@@ -689,6 +695,51 @@ function ueberZweiZeilen(text: string): Erwaehnung[] {
   return [];
 }
 
+/** Gruß- oder Dankformel am Zeilenanfang ("Viele Grüße", "Beste Grüße", "Danke", "Vielen Dank", "LG") */
+const GRUSS_AM_ANFANG = /^[ \t]*(?:(?:(?:viele|liebe|beste|herzliche|freundliche|schöne|sonnige|kollegiale)[ \t]+)?(?:grüße|grüsse|gruß|gruss)|mit freundlichen grüßen|danke(?:schön| schön| sehr)?|vielen dank|lg|vg|bg|mfg)[ \t]*[,!.]?[ \t]*/iu;
+/** Rolle oder Dienststelle direkt nach dem Namen ("…, Pflege", "… (Station 3)", "… – Wohnbereich 2", "…, Tel. 2231") */
+const ROLLE_DANACH = /^[ \t]*(?:[,(–-]|\r?\n)[ \t]*(?:pflege\p{L}*|station|stationsleitung|wohnbereich|wb|arzt|ärztin|oberarzt|oberärztin|assistenzarzt|assistenzärztin|schwester|pfleger(?:in)?|tel\.?|telefon|praxis\p{L}*|sekretariat|empfang|anmeldung|nachtdienst|frühdienst|spätdienst|sozialdienst|physiotherapie|ergotherapie|hausarzt|hausärztin)(?![\p{L}])/iu;
+
+/**
+ * Name nach einer Gruß- oder Dankformel am Zeilenanfang, in derselben oder der nächsten Zeile: zwei großgeschriebene
+ * Wörter ("Beste Grüße Ilinca Morar", "Danke, Daria Popescu"). Name, wenn eines davon ein Vorname aus der Liste ist;
+ * sonst nur, wenn eine Rolle folgt ("…, Pflege") – dann unsicher (seit 1.5.0).
+ */
+function ueberGruss(text: string): Erwaehnung[] {
+  const aus: Erwaehnung[] = [];
+  const wort = /^\p{Lu}\p{Ll}[\p{L}\p{M}]*(?:['’-]\p{Lu}[\p{L}\p{M}]*)*$/u;
+  const gewoehnlich = (n: string) => W.haeufig.has(n) || W.allgemein.has(n) || W.funktion.has(n);
+  const moeglich = (w: string) => {
+    const n = normal(w);
+    if (!wort.test(w) || bestimmeAusloeser(w) || istEtikett(w) || W.einrichtung.has(n) || W.fach.has(n) || W.medizin.has(n)) return false;
+    if (W.vornamen.has(n) || W.nachnamen.has(n)) return !gewoehnlich(n) || W.nachnamen.has(n);
+    return w.length >= 3 && !gewoehnlich(n) && !istKuerzel(w) && !bekanntesSachwort(w) && !siehtWieSachwortAus(w) && !W.orte.has(n) && !W.gemeinden.has(n);
+  };
+  let pos = 0;
+  for (const zeile of text.split('\n')) {
+    const start = pos;
+    pos += zeile.length + 1;
+    const g = GRUSS_AM_ANFANG.exec(zeile);
+    if (!g) continue;
+    // Name in derselben Zeile hinter der Formel oder allein in der nächsten Zeile
+    let p = start + g[0].length;
+    if (p >= start + zeile.replace(/\r$/, '').length) {
+      const naechste = /^[ \t]*/.exec(text.slice(pos))!;
+      p = pos + naechste[0].length;
+    }
+    const m = /^(\S+) (\S+?)(?=[ \t]*(?:$|\r?\n|[,(–-]|\.[ \t]*(?:$|\r?\n)))/u.exec(text.slice(p, p + 80));
+    if (!m || !moeglich(m[1]) || !moeglich(m[2])) continue;
+    const vorname = [m[1], m[2]].some((w) => W.vornamen.has(normal(w)) && !gewoehnlich(normal(w)));
+    const rolle = ROLLE_DANACH.test(text.slice(p + m[0].length, p + m[0].length + 40));
+    if (!vorname && !rolle) continue;
+    aus.push({
+      start: p, ende: p + m[0].length, vornamen: [m[1]], nachname: m[2], ausloeser: A('PERSON', 0), regel: 'name-gruss',
+      stufe: vorname ? undefined : 'name-gruss:rolle', grund: vorname ? 'Name nach Gruß- oder Dankformel' : 'Name nach Gruß- oder Dankformel mit Rolle danach', prio: 44,
+    });
+  }
+  return aus;
+}
+
 /** Namen aus E-Mail-Adressen: nur zum Verfolgen im übrigen Text, die Adresse selbst ist ein eigener Fund */
 const NUR_VERFOLGEN = 'name-email';
 function ueberEmails(text: string): Erwaehnung[] {
@@ -758,6 +809,26 @@ function ueberInitialen(text: string): Erwaehnung[] {
       regel: 'name-initiale',
       grund: 'Initiale mit Nachname („K. Muster“)',
       prio: 50,
+    });
+  }
+  return aus;
+}
+
+/**
+ * Nur Initialen (mindestens zwei, je mit Punkt) als Patient nach "Patient(in)", "Pat.", "Proband(in)", "Fall 1:",
+ * "Fallbeispiel 2:" oder nach Anrede ("1. Patientin G.H. (71)", "Fall 2: Frau L.B.", "Pat. H.-J. P.", seit 1.5.0).
+ * Ohne Punkte ("GH") nicht: nicht von Abkürzungen ("CT", "MRT") zu unterscheiden.
+ */
+function ueberPatientenInitialen(text: string): Erwaehnung[] {
+  const aus: Erwaehnung[] = [];
+  const re = /(?<![\p{L}])(Patient(?:in)?|Pat\.|Proband(?:in)?|(?:Fall|Fallbeispiel|Kasuistik)[ \t]+\d+[ \t]*:|Frau|Herrn?|Hr\.|Fr\.)[ \t]*:?[ \t]*(?:(?:Frau|Herrn?|Hr\.|Fr\.)[ \t]+)?((?:\p{Lu}\.(?:[ \t]?-[ \t]?\p{Lu}\.)?[ \t]?){2,4})(?=[\s,;:()]|$)/gu;
+  for (const m of text.matchAll(re)) {
+    const ini = m[2].trimEnd();
+    const start = m.index + m[0].length - m[2].length;
+    const patient = /^(?:Pat|Fall|Kasuistik|Proband)/.test(m[1]);
+    aus.push({
+      start, ende: start + ini.length, vornamen: [], nachname: ini, ausloeser: A('PATIENT', 3, { allgemein: /^Pat/.test(m[1]) ? 'PATIENT' : 'PERSON' }),
+      regel: 'name-initialen', grund: patient ? `Initialen nach „${m[1]}“` : 'Initialen nach Anrede', prio: 62,
     });
   }
   return aus;
@@ -1182,10 +1253,12 @@ export function findeNamen(text: string, kleinschreibText: boolean, gedaechtnis?
     ...ueberAusloeser(text, kleinschreibText),
     ...ueberWoerterbuch(text, toks, kleinschreibText),
     ...ueberInitialen(text),
+    ...ueberPatientenInitialen(text),
     ...ueberDienstkuerzel(text),
     ...ueberHandzeichen(text),
     ...ueberTabelle(text),
     ...ueberZweiZeilen(text),
+    ...ueberGruss(text),
     ...ueberEmails(text),
   ];
   const wendungen = inWendungen(text, alle);
@@ -1214,7 +1287,7 @@ export function findeNamen(text: string, kleinschreibText: boolean, gedaechtnis?
   const andereSpalte = new Bereiche(findeTabellenfelder(text).filter((f) => !f.vermutet && f.typ !== 'PATIENTENNUMMER'));
   for (const e of zuordnung.keys()) {
     if (e.regel === NUR_VERFOLGEN || e.kuerzel || !e.nachname || !FELD_DAVOR.test(text.slice(Math.max(0, e.start - 24), e.start))) continue;
-    const m = /^[ \t]*[,;/|]?[ \t]*(?:(?:\*|geb\.)?[ \t]*\d{1,2}\.\d{1,2}\.\d{2,4}[ \t]*(?:[mwd]\b)?[ \t]*[,;/|]?[ \t]*)?(\d{6,12})(?=[ \t]*(?:$|\r?\n|[,;/|]|\*|geb))/.exec(text.slice(e.ende, e.ende + 56));
+    const m = /^[ \t]*[,;/|]?[ \t]*(?:(?:\*|geb\.)?[ \t]*\d{1,2}\.\d{1,2}\.\d{2,4}[ \t]*(?:[mwd]\b)?[ \t]*[,;/|]?[ \t]*)?(\d{6,12})(?=[ \t]*(?:$|\r?\n|[,;/|]|\*|geb|[mwd](?![\p{L}\p{N}])))/u.exec(text.slice(e.ende, e.ende + 56));
     if (!m) continue;
     const ende = e.ende + m[0].length;
     if (andereSpalte.ueberlappt({ start: ende - m[1].length, ende })) continue;

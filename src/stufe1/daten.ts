@@ -20,6 +20,8 @@ export function findeDaten(text: string): Kandidat[] {
     // T. Monat [JJJJ]
     [new RegExp(`(?<![\\d])\\d{1,2}\\.\\s?${MONAT_RE}\\.?(?:\\s\\d{4})?(?![\\p{L}\\d])`, 'gu'), 'datum-monatsname', 'Datum mit Monatsname'],
     // Monat JJJJ
+    // Ungefähre Angabe "Mitte Januar", "Ende Okt. 2025" (seit 1.5.0; zerlegeDatum kann sie schon verschieben)
+    [new RegExp(`(?<![\\p{L}])(?:Anfang|Mitte|Ende)\\s+${MONAT_RE}\\.?(?:\\s(?:19|20)\\d{2})?(?![\\p{L}\\d])`, 'gu'), 'datum-ungefaehr', 'Ungefähre Angabe mit Monat'],
     [new RegExp(`(?<![\\d.]\\s?)(?<![\\p{L}])${MONAT_RE}\\.?\\s(?:19|20)\\d{2}(?![\\d])`, 'gu'), 'datum-monat-jahr', 'Monat und Jahr'],
     // Jahreszeit JJJJ
     [/(?<![\p{L}])(?:Frühjahr|Frühling|Sommer|Herbst|Winter)\s(?:19|20)\d{2}(?!\d)/gu, 'datum-jahreszeit', 'Jahreszeit und Jahr'],
