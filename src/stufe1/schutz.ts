@@ -23,6 +23,8 @@ const NAMENSARTIG = /^(?:Eponym|Klassifikation|Skala|Hersteller|Produkt|Gerät|P
 const NAMENSFELD_DAVOR =
   /(?<![\p{L}])(?:Name|Vorname|Nachname|Familienname|Patient(?:in)?|Pat\.|Versicherte[rn]?|Bewohner(?:in)?|Klient(?:in)?)(?:,[ \t]*Vorname)?[ \t]*(?::[ \t]*|\t+[ \t]*| {2,})$/u;
 const ANREDE_DAVOR = /(?<![\p{L}])(?:Herrn?|Frau|Hr\.|Fr\.|Dr\.|Prof\.|PD|Sr\.|Schwester|Pfleger(?:in)?|Pfl\.|med\.|dent\.|cand\.)[ \t]+$/u;
+/** Titel mit Initiale davor ("Dr. med. K. Parkinson", "Prof. Dr. W. Bechterew", seit 1.5.1): ein Eponym ist dort ein Name (Produkte bleiben geschützt) */
+const TITEL_INITIALE_DAVOR = /(?<![\p{L}])(?:Dr|Prof|PD|med|dent)\.?[ \t]+\p{Lu}\.(?:[ \t]?-?\p{Lu}\.)?[ \t]*$/u;
 
 /**
  * Fachwörter vor "nach <Name>": dann ist der Name ein Eponym ("Typ II nach Jäger und Breitner", "Fraktur Typ C2 nach
@@ -188,7 +190,7 @@ export function findeSchutz(text: string): Schutz[] {
   // Anrede oder Titel direkt davor: Name, kein Eponym/Produkt ("Dr. Baker", "Herrn Tinetti")
   // Anrede/Titel davor: Eponym- und Produktschutz entfällt ("Dr. Baker"); Diagnosen nach "Schwester" bleiben geschützt
   return aus.filter(
-    (b) => !(NAMENSARTIG.test(b.grund) && (ANREDE_DAVOR.test(text.slice(Math.max(0, b.start - 24), b.start)) || imNamensfeld(text, b.start, b.ende))),
+    (b) => !(NAMENSARTIG.test(b.grund) && (ANREDE_DAVOR.test(text.slice(Math.max(0, b.start - 24), b.start)) || (TITEL_INITIALE_DAVOR.test(text.slice(Math.max(0, b.start - 30), b.start)) && W.eponyme.has(normal(text.slice(b.start, b.ende)))) || imNamensfeld(text, b.start, b.ende))),
   );
 }
 

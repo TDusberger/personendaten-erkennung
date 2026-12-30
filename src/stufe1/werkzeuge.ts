@@ -357,6 +357,11 @@ const SACH_ENDUNG = new RegExp(
   'iu',
 );
 
+/** Typische Endung eines Sach- oder Fachworts ("Notdienst", "Abklärung", "Kontrolle") */
+export function hatSachEndung(w: string): boolean {
+  return SACH_ENDUNG.test(w);
+}
+
 /** Großbuchstaben-Kürzel wie KHK, COPD, ADHS, pAVK, HWS – keine Namen. */
 export function istKuerzel(w: string): boolean {
   return /^\p{Ll}\p{Lu}{2,}\p{Ll}?$/u.test(w) || /^\p{Lu}{2,}\p{Ll}$/u.test(w) || /^\p{Lu}{2,4}$/u.test(w);

@@ -49,6 +49,7 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'datum-ablauf': 'wahrscheinlich',
   'datum-jahr-kontext': 'wahrscheinlich',
   'datum-jahr-ereignis': 'wahrscheinlich',
+  'datum-jahr-vor-ereignis': 'wahrscheinlich', // Jahr vor einem Eingriff oder Ereignis (seit 1.5.1)
   'datum-jahr-zeittafel': 'wahrscheinlich',
   'geburtsjahr': 'wahrscheinlich',
   // Prüfziffern: stimmt sie, sicher; Format nach Etikett mit falscher Prüfziffer (Tippfehler?) wahrscheinlich
@@ -117,6 +118,7 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'ort-datumszeile': 'wahrscheinlich',
   'ort-absenderzeile': 'wahrscheinlich',
   'ort-zusatz': 'wahrscheinlich',
+  'ort-ortsteil': 'wahrscheinlich', // bekannter Ort mit Bindestrich und Ortsteil (seit 1.5.1)
   'ort-verfolgt': 'wahrscheinlich',
   'ort-endung': 'unsicher', // unbekanntes Wort mit Ortsendung nach Präposition
   // Einrichtungen, Kassen, Aufenthalt, Sozialdaten

@@ -203,16 +203,18 @@ function telefon(text: string, aus: Ausgabe) {
 // ---------------------------------------------------------------- Zugangsdaten
 
 const FUELLWORTE = '(?:\\s|>|:|=)*(?:(?:war|ist|lautet|lautete|wäre|neu|alt|lautet:)(?:\\s|>)+){0,2}';
+/** Klammereinschub zwischen Etikett und Wert ("Kennwort (vom Support bestätigt): …", seit 1.5.1) */
+const EINSCHUB = '(?:[ \\t]*\\([^()\\n]{1,60}\\))?';
 
 function zugangsdaten(text: string, aus: Ausgabe) {
   // Passwörter
   const pw = new RegExp(
-    `(?<![\\p{L}])(passwort|kennwort|password|passwd|pwd|pw|pass|passphrase|initialpasswort|einmalpasswort|pin|zugangscode)(\\s*[:=]\\s*|${FUELLWORTE})([^\\s,;]{4,64})`,
+    `(?<![\\p{L}])(passwort|kennwort|password|passwd|pwd|pw|pass|passphrase|initialpasswort|einmalpasswort|pin|zugangscode)(${EINSCHUB}(?:\\s*[:=]\\s*|${FUELLWORTE}))(?!\\()([^\\s,;]{4,64})`,
     'giu',
   );
   for (const m of text.matchAll(pw)) {
     let wert = m[3].replace(/[.,;)]+$/, '');
-    const mitZeichen = /[:=]/.test(m[2]);
+    const mitZeichen = /[:=]/.test(m[2].replace(/\([^)]*\)/, ''));
     if (!mitZeichen && !/[\d\W_]/u.test(wert)) continue; // "Passwort ändern" usw.
     if (W.funktion.has(normal(wert)) || W.allgemein.has(normal(wert))) continue;
     if (wert.length < 4) continue;
@@ -220,9 +222,9 @@ function zugangsdaten(text: string, aus: Ausgabe) {
     aus.push(k('PASSWORT', start, start + wert.length, 'passwort-kontext', `Wert nach „${m[1]}“`, 100));
   }
   // Benutzernamen
-  const user = /(?<![\p{L}])(benutzername|benutzerkennung|benutzer|username|user|login|kennung|account|anmeldename)(\s*[:=]\s*|\s+)([\w.@-]{3,40})/giu;
+  const user = /(?<![\p{L}])(benutzername|benutzerkennung|benutzer|username|user|login|kennung|account|anmeldename)((?:[ \t]*\([^()\n]{1,60}\))?(?:\s*[:=]\s*|\s+))(?!\()([\w.@-]{3,40})/giu;
   for (const m of text.matchAll(user)) {
-    const mitZeichen = /[:=]/.test(m[2]);
+    const mitZeichen = /[:=]/.test(m[2].replace(/\([^)]*\)/, ''));
     const wert = m[3].replace(/[.-]+$/, '');
     if (!mitZeichen && /^(login|kennung|account)$/i.test(m[1])) continue;
     if (!mitZeichen && !/^[a-z0-9._-]+$/.test(wert)) continue; // ohne Doppelpunkt nur typische Kennungen
@@ -573,7 +575,9 @@ function krankenkassen(text: string, aus: Ausgabe) {
       let ende = m.index + m[0].length;
       // Kurzname mit Region oder Eigenname ("BKK Talaue", "IKK Nordwest-Mitte", seit 1.5.0); kein gewöhnliches Wort danach
       if (istKurz && /^[A-Z]{2,4}$/.test(m[0])) {
-        const r = /^[ \t-](\p{Lu}[\p{Ll}ß]{2,}(?:-\p{Lu}[\p{Ll}ß]+)*)(?![\p{L}\p{N}.])/u.exec(text.slice(ende));
+        // Auch vor einem Satzende ("Krankenkasse: BKK Talgrund.", seit 1.5.1); kein Abkürzungspunkt ("AOK Nds.")
+        let r = /^[ \t-](\p{Lu}[\p{Ll}ß]{2,}(?:-\p{Lu}[\p{Ll}ß]+)*)(?![\p{L}\p{N}]|\.(?![ \t]*(?:\n|$|\p{Lu}|\p{N})))/u.exec(text.slice(ende));
+        if (r && text[ende + r[0].length] === '.' && r[1].length < 4) r = null;
         if (r && r[1].split('-').every((t) => /^(?:nord|süd|ost|west|mitte|nordwest|nordost|südwest|südost)$/i.test(t) || W.orte.has(normal(t)) || W.gemeinden.has(normal(t)) || !(W.haeufig.has(normal(t)) || W.medizin.has(normal(t)) || W.fach.has(normal(t)) || istEtikett(t) || /(?:ung|heit|keit|schaft|nis|tät|ion|ment|bogen|karte|schein|antrag|formular|nummer)$/.test(t)))) ende += r[0].length;
       }
       aus.push(k('KRANKENKASSE', m.index, ende, 'krankenkasse-woerterbuch', 'Name einer Krankenversicherung', 70));

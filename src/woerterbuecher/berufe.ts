@@ -27,4 +27,7 @@ Landschaftsgärtner Florist Optiker Hörgeräteakustiker Zahntechniker Orthopäd
 Straßenbahnfahrer Kranführer Bergmann Steiger Seemann Fischer Förster Jäger Tierpfleger Hundetrainer Reitlehrer
 Trainer Sportlehrer Fitnesstrainer Masseur Bademeister Kindergärtner Tagesmutter Integrationshelfer Heilerzieher
 Betreuer Assistenzarzt Oberarzt Chefarzt Facharzt Hausarzt
+Näher Schneider Briefträger Krankenschwester Hauswirtschafter Juwelier Drucker Setzer Buchbinder Schornsteinfeger Fräser
+Werkzeugmacher Kürschner Gerber Brauer Küchenhilfe Servicekraft Weber Polsterer Sattler Schuhmacher Schuster Uhrmacher
+Goldschmied Steinmetz Glaser Raumpfleger
 `);

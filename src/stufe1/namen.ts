@@ -696,12 +696,13 @@ function ueberZweiZeilen(text: string): Erwaehnung[] {
 }
 
 /** Gruß- oder Dankformel am Zeilenanfang ("Viele Grüße", "Beste Grüße", "Danke", "Vielen Dank", "LG") */
-const GRUSS_AM_ANFANG = /^[ \t]*(?:(?:(?:viele|liebe|beste|herzliche|freundliche|schöne|sonnige|kollegiale)[ \t]+)?(?:grüße|grüsse|gruß|gruss)|mit freundlichen grüßen|danke(?:schön| schön| sehr)?|vielen dank|lg|vg|bg|mfg)[ \t]*[,!.]?[ \t]*/iu;
+const GRUSS_AM_ANFANG = /[ \t]*(?:(?:(?:viele|liebe|beste|herzliche|freundliche|schöne|sonnige|kollegiale)[ \t]+)?(?:grüße|grüsse|gruß|gruss)|mit freundlichen grüßen|danke(?:schön| schön| sehr)?|vielen dank|lg|vg|bg|mfg)[ \t]*[,!.]?[ \t]*/iuy;
 /** Rolle oder Dienststelle direkt nach dem Namen ("…, Pflege", "… (Station 3)", "… – Wohnbereich 2", "…, Tel. 2231") */
 const ROLLE_DANACH = /^[ \t]*(?:[,(–-]|\r?\n)[ \t]*(?:pflege\p{L}*|station|stationsleitung|wohnbereich|wb|arzt|ärztin|oberarzt|oberärztin|assistenzarzt|assistenzärztin|schwester|pfleger(?:in)?|tel\.?|telefon|praxis\p{L}*|sekretariat|empfang|anmeldung|nachtdienst|frühdienst|spätdienst|sozialdienst|physiotherapie|ergotherapie|hausarzt|hausärztin)(?![\p{L}])/iu;
 
 /**
- * Name nach einer Gruß- oder Dankformel am Zeilenanfang, in derselben oder der nächsten Zeile: zwei großgeschriebene
+ * Name nach einer Gruß- oder Dankformel am Zeilenanfang oder nach einem Satzende in derselben Zeile ("… nötig ist. Vielen
+ * Dank Ilinca Morar, Wohnbereich 2", seit 1.5.1), in derselben oder der nächsten Zeile: zwei großgeschriebene
  * Wörter ("Beste Grüße Ilinca Morar", "Danke, Daria Popescu"). Name, wenn eines davon ein Vorname aus der Liste ist;
  * sonst nur, wenn eine Rolle folgt ("…, Pflege") – dann unsicher (seit 1.5.0).
  */
@@ -719,23 +720,30 @@ function ueberGruss(text: string): Erwaehnung[] {
   for (const zeile of text.split('\n')) {
     const start = pos;
     pos += zeile.length + 1;
-    const g = GRUSS_AM_ANFANG.exec(zeile);
-    if (!g) continue;
-    // Name in derselben Zeile hinter der Formel oder allein in der nächsten Zeile
-    let p = start + g[0].length;
-    if (p >= start + zeile.replace(/\r$/, '').length) {
-      const naechste = /^[ \t]*/.exec(text.slice(pos))!;
-      p = pos + naechste[0].length;
+    // Formel am Zeilenanfang oder nach einem Satzende (".", "!", "?") in derselben Zeile
+    const anfaenge = [0, ...[...zeile.matchAll(/[.!?][ \t]+(?=\p{Lu})/gu)].map((s) => s.index + s[0].length)];
+    for (const a of anfaenge) {
+      GRUSS_AM_ANFANG.lastIndex = a;
+      const g = GRUSS_AM_ANFANG.exec(zeile);
+      if (!g) continue;
+      // Name in derselben Zeile hinter der Formel oder allein in der nächsten Zeile
+      let p = start + a + g[0].length;
+      if (p >= start + zeile.replace(/\r$/, '').length) {
+        const naechste = /^[ \t]*/.exec(text.slice(pos))!;
+        p = pos + naechste[0].length;
+      }
+      const m = /^(\S+) (\S+?)(?=[ \t]*(?:$|\r?\n|[,(–-]|\.[ \t]*(?:$|\r?\n)))/u.exec(text.slice(p, p + 80));
+      if (!m || !moeglich(m[1]) || !moeglich(m[2])) continue;
+      const vorname = [m[1], m[2]].some((w) => W.vornamen.has(normal(w)) && !gewoehnlich(normal(w)));
+      const rolle = ROLLE_DANACH.test(text.slice(p + m[0].length, p + m[0].length + 40));
+      if (!vorname && !rolle) continue;
+      aus.push({
+        start: p, ende: p + m[0].length, vornamen: [m[1]], nachname: m[2], ausloeser: A('PERSON', 0), regel: 'name-gruss',
+        stufe: vorname ? undefined : 'name-gruss:rolle', grund: vorname ? 'Name nach Gruß- oder Dankformel' : 'Name nach Gruß- oder Dankformel mit Rolle danach',
+        // Mit Vorname aus der Liste vor der Wörterbuchregel (45), die einen unbekannten Nachnamen nur "unsicher" meldet (seit 1.5.1)
+        prio: vorname ? 46 : 44,
+      });
     }
-    const m = /^(\S+) (\S+?)(?=[ \t]*(?:$|\r?\n|[,(–-]|\.[ \t]*(?:$|\r?\n)))/u.exec(text.slice(p, p + 80));
-    if (!m || !moeglich(m[1]) || !moeglich(m[2])) continue;
-    const vorname = [m[1], m[2]].some((w) => W.vornamen.has(normal(w)) && !gewoehnlich(normal(w)));
-    const rolle = ROLLE_DANACH.test(text.slice(p + m[0].length, p + m[0].length + 40));
-    if (!vorname && !rolle) continue;
-    aus.push({
-      start: p, ende: p + m[0].length, vornamen: [m[1]], nachname: m[2], ausloeser: A('PERSON', 0), regel: 'name-gruss',
-      stufe: vorname ? undefined : 'name-gruss:rolle', grund: vorname ? 'Name nach Gruß- oder Dankformel' : 'Name nach Gruß- oder Dankformel mit Rolle danach', prio: 44,
-    });
   }
   return aus;
 }

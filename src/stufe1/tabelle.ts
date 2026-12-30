@@ -261,7 +261,7 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
     if (wartend) {
       const w = wartend;
       wartend = null;
-      const wt = vorEtikett(f[0].text);
+      const wt = kasseKuerzen(vorEtikett(f[0].text), w.typ);
       // Nur ein kurzer Wert, kein Satz und kein weiteres Etikett ("Station\nDie Patientin wurde …" ist kein Wert)
       const kurz = wt.length <= 40 && wt.split(/\s+/).length <= 5 && !/[.!?]\s+\p{L}/u.test(wt) && !/\p{Ll}{3,}\.$/u.test(wt);
       // Ein Tabellenkopf mit Trennzeichen ist kein Wert ("Kostenträger:⏎Name;IK;Kasse", seit 1.4.2)
@@ -310,7 +310,7 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
       let typ = typVon(feld.text);
       if (typ && i + 1 < f.length && !istKopfwort(f[i + 1].text)) {
         const wert = f[i + 1];
-        const wt = vorEtikett(wert.text);
+        const wt = kasseKuerzen(vorEtikett(wert.text), typ);
         if (pruefeWert(wt, wertTyp(wt, typ))) aus.push({ etikett: feld.text, typ: wertTyp(wt, typ), start: wert.start, ende: wert.start + wt.length });
         i++;
         continue;
@@ -321,7 +321,7 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
         typ = typVon(m[1]);
         // Folgt im selben Feld ein weiteres "Etikett:", endet der Wert davor ("Fall-Nr.: 123 Pat.-ID: 456")
         const weiteres = /\s+\p{L}[\p{L}.\/-]*(?: \p{L}[\p{L}.\/-]*){0,2}:(?:\s|$)/u.exec(m[2]);
-        const wertText = vorEtikett((weiteres ? m[2].slice(0, weiteres.index) : m[2]).trim());
+        const wertText = kasseKuerzen(vorEtikett((weiteres ? m[2].slice(0, weiteres.index) : m[2]).trim()), typ);
         if (typ && wertText.length <= 60 && wertText.split(/\s+/).length <= 6 && pruefeWert(wertText, wertTyp(wertText, typ))) {
           const s = feld.start + m[0].length - m[2].length;
           aus.push({ etikett: m[1], typ: wertTyp(wertText, typ), start: s, ende: s + wertText.length });
@@ -414,6 +414,32 @@ function vermuteSpalte(w: string, kopf: { text: string }[]): { etikett: string; 
 }
 
 /** Kürzt einen Wert vor einem weiteren Etikett im selben Feld ("TK, Vers.-Nr. …"). */
+/**
+ * Wert nach "Kasse:"/"Krankenkasse:" (seit 1.5.1): endet am Komma, Strichpunkt oder Satzende; Angaben zur Mitgliedschaft
+ * und gewöhnliche Wörter am Ende gehören nicht zum Namen ("BKK, Mitglied seit 2010" → "BKK", "AOK Bescheinigung" → "AOK").
+ * Ein Wert, der nur aus solchen Wörtern besteht, ist keine Kasse.
+ */
+const MITGLIEDSCHAFT = /^(?:mitglied(?:schaft)?|versichert|versicherte[rn]?|familienversichert|pflichtversichert|freiwillig|seit|status|beitrag|hauptversicherte[rn]?|mitversichert)$/;
+function kasseKuerzen(w: string, typ: ErsetzTyp | null | undefined): string {
+  if (typ !== 'KRANKENKASSE') return w;
+  if (/^\d/.test(w)) return w.split(/[,;]/)[0].trimEnd(); // IK-Nummer
+  let v = w.split(/[,;]|\.(?=\s|$)/)[0].trimEnd();
+  const kein = (x: string) => {
+    const n = normal(x);
+    if (/^\p{Ll}/u.test(x) || MITGLIEDSCHAFT.test(n)) return true;
+    if (/kasse|versicherung|knappschaft/.test(n) || W.orte.has(n) || W.gemeinden.has(n)) return false;
+    return W.haeufig.has(n) || W.allgemein.has(n) || W.funktion.has(n) || /(?:ung|heit|keit|nis|tät|ion|ment|bogen|karte|schein|antrag|formular|nummer)$/.test(n);
+  };
+  const woerter = [...v.matchAll(/\S+/g)];
+  let n = woerter.length;
+  while (n > 0 && kein(woerter[n - 1][0])) n--;
+  // Ein einzelnes gewöhnliches Wort mit Großbuchstabe bleibt, wenn es allein steht ("Knappschaft", "Barmer"); nur
+  // Mitgliedschaftswörter und Kleingeschriebenes sind nie eine Kasse
+  if (n === 0) return woerter.length === 1 && /^\p{Lu}/u.test(woerter[0][0]) && !MITGLIEDSCHAFT.test(normal(woerter[0][0])) ? v : '';
+  v = v.slice(0, woerter[n - 1].index! + woerter[n - 1][0].length);
+  return v;
+}
+
 function vorEtikett(w: string): string {
   const woerter = [...w.matchAll(/\S+/g)];
   for (let j = 1; j < woerter.length; j++) {

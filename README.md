@@ -10,7 +10,7 @@ und macht einen Text nicht anonym.
 ## Einbinden
 
 ```
-npm install github:TDusberger/personendaten-erkennung#v1.5.0
+npm install github:TDusberger/personendaten-erkennung#v1.5.1
 ```
 
 npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch ein Nachbarordner:
@@ -47,7 +47,7 @@ in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
 | Stufe | Richtschnur | Regeln |
 |---|---|---|
 | `sicher` | Prüfziffer stimmt, Feld mit Etikett („Name:“, „Pat.-Nr.“) oder Spaltenkopf, E-Mail, Telefon im Muster | `name-kontext:etikett`, `name-tabelle`, `name-kuerzel`, `datum-numerisch`, `datum-iso`, `datum-monatsname`, `geburtsdatum-kontext`, `alter-90`, `iban-pruefsumme`, `kvnr-pruefsumme`, `rvnr-pruefsumme`, `steuer-id-pruefsumme`, `kreditkarte-luhn`, `kvnr-label`, `svnr-label`, `fallnummer-kontext`, `patientennummer-kontext`, `auftragsnummer-kontext`, `vorgangsnummer-kontext`, `personalnummer-kontext`, `arztnummer-kontext`, `ausweis-kontext`, `ik-kontext`, `kontonummer-kontext`, `bankleitzahl-kontext`, `aktenzeichen-etikett`, `nummer-verfolgt`, `email`, `telefon-kontext`, `telefon-national`, `telefon-international`, `benutzer-kontext`, `passwort-kontext`, `schluessel-kontext`, `rechner-kontext`, `profil-adresse`, `ipv4`, `ipv6`, `plz-kontext`, `krankenkasse-woerterbuch`, `station`, `zimmer`, `merkmal-formular`, `arbeitgeber-etikett`, `einrichtung-etikett`, `tabelle-wert` |
-| `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-gruss`, `name-initiale`, `name-initialen`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-ungefaehr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `einrichtung-haus`, `einrichtung-fach-ort`, `einrichtung-verein`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext` |
+| `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-gruss`, `name-initiale`, `name-initialen`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-ungefaehr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-vor-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-ortsteil`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `einrichtung-haus`, `einrichtung-fach-ort`, `einrichtung-verein`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext` |
 | `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `name-gruss:rolle`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet` |
 | wie die Person | Verfolgte Namen haben die Stufe der sichersten Erwähnung derselben Person | `name-verfolgt` |
 
@@ -94,6 +94,37 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.5.1** (Nachbesserungen zu den Blindtests; Gleichheitsbeweis gegen 1.5.0: Korpus und Lasttexte ohne geänderte Stelle,
+nur bei einem Namen nach einer Grußformel heißt die Regel jetzt `name-gruss` statt `name-woerterbuch`)
+
+- **Berufe:** Nach „Sozialanamnese:“ (auch „Sozialanamnese / Lebenssituation:“, „Soziales:“) zählt auch das erste Wort der
+  nächsten Zeile. Neue Auslöser mit Berufsendung: „in den Beruf als“, „(Wieder-)Einstieg als“, „Umschulung/Ausbildung/
+  Weiterbildung zur/zum“. Nach „früher“, „ehemals“, „ehem.“, „ehemalige(r)“ ein Wort aus den Berufslisten ohne
+  Endungsregel („früher Raucher“, „früher Rentner“ bleiben). Weibliche Formen mit Umlaut („Köchin“, „Bäuerin“), „-frau“ zu
+  „-mann“ („Bürokauffrau“), „-euse“ zu „-eur“; handgepflegte Liste um Näher, Schneider, Krankenschwester, Kauffrau-Formen
+  und weitere Handwerksberufe ergänzt.
+- **Grußformel** auch nach einem Satzende in derselben Zeile („… nötig ist. Vielen Dank Ilinca Morar, Wohnbereich 2“).
+  Mit Vorname aus der Liste geht `name-gruss` (wahrscheinlich) jetzt vor der Wörterbuchregel, die einen unbekannten
+  Nachnamen nur unsicher meldete.
+- **Praxis, Zentrum, Apotheke mit einem Wort danach:** ein gewöhnliches Wort („Zahnarztpraxis Eiche“, „Gemeinschaftspraxis
+  Mitte“) ist ein Name, wenn die Wörter allein in der Zeile stehen, eine Adresse, PLZ oder „·“ folgt oder „in der“, „von
+  der“, „an die“ davor steht – sonst nicht mehr („die Hausarztpraxis Bescheid geben“). Sachwörter und Zeitangaben nie
+  („Zahnarztpraxis Notdienst“, „Hausarztpraxis Montag“). „zur Abklärung“, „zum Ausschluss“ gehören nicht zum Namen.
+- **Titel vor Eponym:** „Dr. med. K. Parkinson“, „Prof. Dr. med. W. Bechterew“ sind ARZT; „Morbus Parkinson“,
+  „Parkinson-Syndrom“, „Alzheimer-Demenz“ bleiben. Produkte bleiben auch nach Titel + Initiale geschützt.
+- **Krankenkasse:** Wert nach „Kasse:“ endet am Komma, Strichpunkt oder Satzende; Mitgliedschaftswörter und gewöhnliche
+  Wörter am Ende gehören nicht dazu („BKK, Mitglied seit 2010“ → „BKK“). Kurzname + Eigenname auch vor einem Satzende
+  („BKK Talgrund.“).
+- **Jahreszahlen** (Entscheidung des Nutzers): Jahr vor einem Eingriff oder Ereignis („(2017, Hemikolektomie)“, „2012 –
+  Cholezystektomie“, `datum-jahr-vor-ereignis`) und nach einem Eingriff mit bis zu vier Wörtern dazwischen („Knie-TEP
+  links, auswärts 2019“) sind `DATUM`. Nicht nach Leitlinie, Version, Norm, Katalog, Baujahr, ICD/OPS und nicht neben
+  Laborwerten und Wirkstoffen; „S3-Leitlinie von 2022“ ist kein Datum mehr.
+- **Ortsteil mit Bindestrich:** bekannter Ort + „-“ + Ortsteil („Speyer-Nord“, „Worms-Hochheim“, `ort-ortsteil`); nicht
+  mit Fach-, Einrichtungs- oder gewöhnlichem Wort („Mannheim-Klinikum“, „Heidelberg-Studie“), nicht bei Doppelnamen nach
+  Anrede oder Vorname und nicht bei Bundesländern.
+- **Passwort und Benutzername mit Klammereinschub** („Kennwort (vom Support bestätigt): Winter2027#“): ganzer Wert; die
+  Passwortregel geht vor der Namensverfolgung.
 
 **1.5.0** (Lücken aus Blindtests; allgemeine Regeln, Gleichheitsbeweis gegen 1.4.2 auf Korpus und Lasttexten ohne Änderung)
 

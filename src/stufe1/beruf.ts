@@ -5,7 +5,11 @@ function istBeruf(wort: string): boolean {
   // Wikidata-Liste (seit 1.5.0): genaue Form, männlich oder weiblich ("Raumausstatterin", "Glasbläserin")
   if (W.berufeWikidata.has(normal(wort))) return true;
   const n = normal(wort).replace(/aerzt/g, 'arzt');
-  const formen = [n, n.replace(/innen$/, ''), n.replace(/in$/, ''), n.replace(/in$/, 'e'), n.replace(/e$/, ''), n.replace(/r$/, '')];
+  // Weibliche Form mit Umlaut ("Köchin" → "Koch", "Bäuerin" → "Bauer") und "-frau" zu "-mann" ("Bürokauffrau"), seit 1.5.1
+  const ohneUmlaut = (x: string) => (/aeu/.test(x) ? x.replace(/aeu(?!.*aeu)/, 'au') : x.replace(/(ae|oe|ue)(?!.*(?:ae|oe|ue))/, (u) => u[0]));
+  const formen = [n, n.replace(/innen$/, ''), n.replace(/in$/, ''), n.replace(/in$/, 'e'), n.replace(/e$/, ''), n.replace(/r$/, ''),
+    ...(/in$/.test(n) ? [ohneUmlaut(n.replace(/in$/, ''))] : []), ...(/frau$/.test(n) ? [n.replace(/frau$/, 'mann')] : []), ...(/euse$/.test(n) ? [n.replace(/euse$/, 'eur')] : []),
+    ...(/te$/.test(n) ? [`${n}r`] : [])];
   for (const f of formen) {
     if (f.length < 3) continue;
     if (W.berufe.has(f)) return true;
@@ -15,7 +19,7 @@ function istBeruf(wort: string): boolean {
   return false;
 }
 
-const KONTEXT = /(?:\bals|von beruf|beruf\s*:?|gelernte[rn]?|ausgebildete[rn]?|ehemalige[rn]?|pensionierte[rn]?|selbstständige[rn]?|selbständige[rn]?|\bist(?:\s+eine?)?|\bsind|\bwar(?:\s+eine?)?|jährige[rn]?|azubi|auszubildende[rn]?|ausbildung\s+zu[mr]|studiert|beruflich|tätig\s+als|arbeitet\s+als)\s+$/iu;
+const KONTEXT = /(?:\bals|von beruf|beruf\s*:?|gelernte[rn]?|ausgebildete[rn]?|ehemalige[rn]?|ehemals|ehem\.|früher|pensionierte[rn]?|selbstständige[rn]?|selbständige[rn]?|\bist(?:\s+eine?)?|\bsind|\bwar(?:\s+eine?)?|jährige[rn]?|azubi|auszubildende[rn]?|ausbildung\s+zu[mr]|studiert|beruflich|tätig\s+als|arbeitet\s+als)\s+$/iu;
 const KLAMMER_NACH_NAME = /\p{L}[\p{L}'’-]+\s\($/u;
 
 /**
@@ -23,8 +27,13 @@ const KLAMMER_NACH_NAME = /\p{L}[\p{L}'’-]+\s\($/u;
  * "arbeitet als Servicekraft", "zuletzt Hafenarbeiter", "Sozialanamnese: verheiratet, Bürokauffrau". Nicht nach "als", "ist",
  * "früher" allein ("als Folge", "früher Raucher").
  */
-const STARK = /(?:beruf[ \t]*:|von[ \t]+beruf|(?:arbeitet|tätig|beschäftigt|angestellt)[ \t]+als|zuletzt(?:[ \t]+als)?)[ \t]+$/iu;
-const SOZIAL = /(?:sozial(?:anamnese)?|soziales)[ \t]*:(?:[^\n]*?(?:[,;]|\bals))?[ \t]*(?:(?:gelernte[rn]?|ehemalige[rn]?|ehem\.|selbst(?:st)?ändige[rn]?)[ \t]+)?$/iu;
+const STARK = /(?:beruf[ \t]*:|von[ \t]+beruf|(?:arbeitet|tätig|beschäftigt|angestellt)[ \t]+als|zuletzt(?:[ \t]+als)?|(?:in[ \t]+den[ \t]+)?beruf[ \t]+als|(?:wieder)?einstieg[ \t]+als|(?:umschulung|ausbildung|weiterbildung)[ \t]+(?:zu[mr]|als))[ \t]+$/iu;
+/** Abschnitt Sozialanamnese, auch mit Zusatz ("Sozialanamnese / Lebenssituation:"); seit 1.5.1 auch mit dem Beruf am Anfang der nächsten Zeile */
+const SOZIAL_KOPF = String.raw`(?:sozial(?:anamnese)?|soziales)(?:[ \t]*[\/&][ \t]*\p{L}+)?[ \t]*:`;
+const SOZIAL = new RegExp(`${SOZIAL_KOPF}(?:[^\\n]*?(?:[,;]|\\bals))?[ \\t]*(?:(?:gelernte[rn]?|ehemalige[rn]?|ehem\\.|selbst(?:st)?ändige[rn]?)[ \\t]+)?$`, 'iu');
+const SOZIAL_ZEILE = new RegExp(`${SOZIAL_KOPF}[ \\t]*\\r?\\n[ \\t]*(?:[-–•*][ \\t]*)?(?:(?:gelernte[rn]?|ehemalige[rn]?|ehem\\.)[ \\t]+)?$`, 'iu');
+/** "früher Schneiderin", "ehemals Schreiner": nur Wörter aus den Berufslisten, keine Lebensweise ("früher Raucher") */
+const FRUEHER = /(?:früher|ehemals|ehem\.|ehemalige[rn]?)[ \t]+$/iu;
 const BERUF_ENDUNG = /(?:frau|mann|kraft|meister(?:in)?|helfer(?:in)?|schwester|pfleger(?:in)?|erin|er)$/;
 /** Keine Berufe trotz Endung: Lebensweise, Krankheit als Person, Familie, Herkunft ("Raucher", "Diabetiker", "Ehemann", "Italiener") */
 const KEIN_BERUF =
@@ -81,8 +90,9 @@ export function findeBerufe(text: string, kleinText: boolean): Kandidat[] {
     const t = toks[i];
     const davor = text.slice(Math.max(0, t.start - 40), t.start);
     const zeile = text.slice(text.lastIndexOf('\n', t.start - 1) + 1, t.start).slice(-160);
-    const stark = STARK.test(davor) || SOZIAL.test(zeile);
+    const stark = STARK.test(davor) || SOZIAL.test(zeile) || SOZIAL_ZEILE.test(text.slice(Math.max(0, t.start - 80), t.start));
     const liste = istBeruf(t.text);
+    if (liste && !stark && FRUEHER.test(davor) && KEIN_BERUF.test(normal(t.text))) continue;
     if (!liste && !(stark && mitBerufsendung(t.text))) continue;
     const klammer = KLAMMER_NACH_NAME.test(davor);
     if (!stark && !KONTEXT.test(davor) && !klammer) {

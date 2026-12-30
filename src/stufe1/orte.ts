@@ -7,6 +7,7 @@ import {
   MEHRDEUTIGE_ORTE,
   W,
   esc,
+  hatSachEndung,
   istKeinName,
   normal,
   tokens,
@@ -153,6 +154,7 @@ function orteSonst(text: string, aus: Kandidat[], orte: Set<string>) {
     orte.add(t.text);
   }
   gemeinden(text, aus, orte);
+  ortsteile(text, aus, orte);
   // Ort mit Unterscheidungszusatz in Klammern oder nach Schrägstrich ("Halle (Saale)", "Frankfurt (Oder)",
   // "Halle/Saale", "Mülheim a. d. Ruhr"): Stamm aus Städte- oder Gemeindeverzeichnis, Zusatz großgeschrieben.
   const zusatz = /(?<![\p{L}-])(\p{Lu}[\p{L}-]+)(?:[ \t]?\((\p{Lu}[\p{L}.]*(?:[ \t]\p{Lu}[\p{L}.]*)?)\)|\/(\p{Lu}\p{Ll}+\.?)|[ \t]a\.[ \t]?(?:d\.[ \t]?)?(\p{Lu}\p{Ll}+))/gu;
@@ -264,6 +266,8 @@ function einrichtungen(text: string, aus: Kandidat[]) {
       if (verbindung || zweiteilig) {
         const nach = t[j + (zweiteilig ? 2 : 1)];
         if (!nach || text.slice(t[j + (zweiteilig ? 1 : 0)].ende, nach.start) !== ' ' || !/^\p{Lu}/u.test(nach.text)) break;
+        // "zur Abklärung", "zum Ausschluss" sind kein Teil des Namens (seit 1.5.1); "Apotheke zur Linde" bleibt
+        if (/^(zur|zum)$/.test(tj) && (hatSachEndung(nach.text) || W.medizin.has(normal(nach.text)))) break;
         j += zweiteilig ? 2 : 1;
         continue;
       }
@@ -301,6 +305,21 @@ function einrichtungen(text: string, aus: Kandidat[]) {
     // Vorsatz mit Ergänzungsstrich gehört dazu ("Kinder- und Jugendarztpraxis", "Haut-, Allergie- und Laserzentrum")
     const vorsatz = /(?<![\p{L}-])\p{Lu}\p{L}*-(?:,[ \t]\p{Lu}\p{L}*-)*[ \t](?:und|u\.|&)[ \t]$/u.exec(text.slice(Math.max(0, start - 80), start));
     if (vorsatz) start -= vorsatz[0].length;
+    // Praxis, Zentrum, Apotheke mit genau einem Wort danach (seit 1.5.1): ein gewöhnliches Wort ist ein Name, wenn die Stelle
+    // es zeigt ("Zahnarztpraxis Eiche" allein in der Zeile, vor Adresse, PLZ oder "·", nach "in der"/"von der"/"an die");
+    // Sachwörter und Zeitangaben nie ("Zahnarztpraxis Notdienst", "Hausarztpraxis Montag geschlossen")
+    if (j === i + 2 && !mitTitel && /(?:praxis|zentrum|apotheke)$/iu.test(w.text) && /^\p{Lu}\p{Ll}/u.test(t[i + 1].text)) {
+      const x = t[i + 1].text;
+      const n = normal(x);
+      const name = (W.nachnamen.has(n) || W.vornamen.has(n) || W.orte.has(n) || W.gemeinden.has(n)) && !W.haeufig.has(n) && !W.allgemein.has(n);
+      const gewoehnlich = W.haeufig.has(n) || W.allgemein.has(n) || W.fachwoerter.has(n);
+      if (!name && (gewoehnlich || hatSachEndung(x))) {
+        const nie = hatSachEndung(x) || ZEITWORT.test(n) || W.funktion.has(n) || W.medizin.has(n) || W.fach.has(n) || W.einrichtung.has(n) || W.wirkstoffe.has(n) || W.labor.has(n) || W.abk.has(n);
+        if (nie || !praxisStelle(text, start, t[i + 1].ende)) continue;
+        eigen = true;
+        ende = t[i + 1].ende;
+      }
+    }
     // Ortsname direkt nach dem Schlüsselwort zählt als Eigenname ("Klinikum Mannheim")
     if (!eigen || ende === w.ende) continue;
     // Zusatz "& Kollegen", "& Partner", "und Partner", "& <Name>" gehört zum Namen
@@ -331,6 +350,46 @@ function einrichtungen(text: string, aus: Kandidat[]) {
       text.slice(Math.max(0, m.index - 60), m.index),
     );
     add(aus, kontext ? 'ARBEITGEBER' : 'EINRICHTUNG', m.index, m.index + m[0].length, 'unternehmen-rechtsform', 'Unternehmensname mit Rechtsform', kontext ? 67 : 64, true);
+  }
+}
+
+const ZEITWORT = /^(?:montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag|sonnabend|wochenende|feiertag|morgen|abend|mittag|vormittag|nachmittag|nacht|heute|gestern|vorgestern|uebermorgen|januar|februar|maerz|april|mai|juni|juli|august|september|oktober|november|dezember)$/;
+/** Stelle, an der eine Praxis mit gewöhnlichem Wort als Namen steht: allein in der Zeile, vor Adresse/PLZ/"·", nach "in der"/"von der"/"an die" */
+function praxisStelle(text: string, start: number, ende: number): boolean {
+  const za = text.lastIndexOf('\n', start - 1) + 1;
+  let ze = text.indexOf('\n', ende);
+  if (ze < 0) ze = text.length;
+  if (/^[ \t]*$/.test(text.slice(za, start)) && /^[ \t]*,?[ \t]*\r?$/.test(text.slice(ende, ze))) return true;
+  if (/^[ \t]*(?:[·|]|,?[ \t]*(?:\d{5}(?!\d)|(?:(?:Am|An der|Auf der|Im|In der|Zum|Zur)[ \t]+)?\p{Lu}[\p{L}ß.-]*[ \t]+\d{1,4}[a-z]?(?![\p{L}\d])))/u.test(text.slice(ende, ende + 60))) return true;
+  return /(?:^|[^\p{L}])(?:in[ \t]+der|von[ \t]+der|an[ \t]+die)[ \t]+$/iu.test(text.slice(Math.max(0, start - 20), start));
+}
+
+/**
+ * Bekannter Ort mit Bindestrich und Ortsteil (seit 1.5.1): "Speyer-Nord", "Worms-Hochheim", auch wenn der Ortsteil in keiner
+ * Liste steht. Nicht mit Fach-, Einrichtungs- oder gewöhnlichem Wort danach ("Mannheim-Klinikum", "Heidelberg-Studie"),
+ * nicht bei Doppelnamen von Personen ("Frau Speyer-Hoffmann") und nicht bei Bundesländern.
+ */
+const RICHTUNG = /^(?:nord|süd|sued|ost|west|mitte|nordost|nordwest|südost|suedost|südwest|suedwest|altstadt|innenstadt|land)$/i;
+function ortsteile(text: string, aus: Kandidat[], orte: Set<string>) {
+  for (const m of text.matchAll(/(?<![\p{L}\p{N}-])(\p{Lu}\p{Ll}+)-(\p{Lu}\p{Ll}+)(?![\p{L}\p{N}-])/gu)) {
+    const n1 = normal(m[1]);
+    const n2 = normal(m[2]);
+    if (!(W.orte.has(n1) || W.gemeinden.has(n1)) || istKeinName(m[1]) || W.haeufig.has(n1)) continue;
+    if (/^(?:Baden-Württemberg|Rheinland-Pfalz|Schleswig-Holstein|Mecklenburg-Vorpommern|Nordrhein-Westfalen|Sachsen-Anhalt)$/.test(m[0])) continue;
+    const richtung = RICHTUNG.test(m[2]);
+    const ortsteil = W.orte.has(n2) || W.gemeinden.has(n2);
+    const sachwort = istKeinName(m[2]) || W.haeufig.has(n2) || W.fachwoerter.has(n2) || W.diagnosen.has(n2) || hatSachEndung(m[2]);
+    if (!richtung && !ortsteil && sachwort) continue;
+    const davor = text.slice(Math.max(0, m.index - 30), m.index);
+    // Doppelname einer Person: Anrede, Titel oder Vorname davor
+    if (/(?:herrn?|frau|hr\.|fr\.|dr\.|prof\.|med\.)[ \t]*$/i.test(davor)) continue;
+    const vw = /(\p{Lu}\p{Ll}+)[ \t]+$/u.exec(davor);
+    if (vw && W.vornamen.has(normal(vw[1])) && !W.orte.has(normal(vw[1]))) continue;
+    // Mehrdeutiger Ort oder Name als Ortsteil: nur mit Zusammenhang ("in", "aus", "nach", "wohnhaft")
+    const kontext = /(?:^|[^\p{L}])(?:in|aus|nach|wohnhaft(?:[ \t]+in)?|wohnt[ \t]+in|lebt[ \t]+in|bei|von|wohnort:?)[ \t]+$/iu.test(davor);
+    if ((MEHRDEUTIGE_ORTE.has(n1) || W.nachnamen.has(n2) || W.vornamen.has(n2)) && !richtung && !ortsteil && !kontext) continue;
+    add(aus, 'ORT', m.index, m.index + m[0].length, 'ort-ortsteil', 'Ortsname mit Ortsteil („Ort-Ortsteil“)', 63, true);
+    orte.add(m[0]);
   }
 }
 
