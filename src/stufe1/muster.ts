@@ -582,14 +582,41 @@ function kennnummernOhneEtikett(text: string, aus: Ausgabe) {
 
 // ---------------------------------------------------------------- Krankenkassen
 
-function krankenkassen(text: string, aus: Ausgabe) {
-  const namen = [...KRANKENKASSEN].sort((a, b) => b.length - a.length);
+interface KassenMuster {
+  name: string;
+  /** Kürzel oder gewöhnliches Wort: nur mit Versicherungszusammenhang, Groß-/Kleinschreibung genau */
+  istKurz: boolean;
+  re: RegExp;
+  /** für den Vorfilter: kleingeschrieben (bei istKurz wie geschrieben) */
+  suche: string;
+}
+/** Die Muster hängen von den Wortlisten ab (häufige Wörter); gebaut beim ersten Aufruf, neu nach erneutem Laden */
+let kassenMuster: { haeufig: Set<string>; groesse: number; liste: KassenMuster[] } | null = null;
+
+function kassen(): KassenMuster[] {
+  const haeufig = W.haeufig;
+  if (kassenMuster?.haeufig === haeufig && kassenMuster.groesse === haeufig.size) return kassenMuster.liste;
   const kurz = new Set(KRANKENKASSEN_KURZ.map((s) => s.toLowerCase()));
-  for (const name of namen) {
+  const liste = [...KRANKENKASSEN].sort((a, b) => b.length - a.length).map((name): KassenMuster => {
     // Ein Name, der zugleich Beruf oder gewöhnliches Wort ist ("Techniker bei Siemens"), braucht wie ein Kürzel den
     // Versicherungszusammenhang (seit 1.5.2)
-    const istKurz = kurz.has(name.toLowerCase()) || name.length <= 4 || (!/\s/.test(name) && (W.berufe.has(normal(name)) || W.haeufig.has(normal(name))));
+    const istKurz = kurz.has(name.toLowerCase()) || name.length <= 4 || (!/\s/.test(name) && (W.berufe.has(normal(name)) || haeufig.has(normal(name))));
     const re = new RegExp(`(?<![\\p{L}\\p{N}-])${esc(name)}(?![\\p{L}\\p{N}])`, istKurz ? 'gu' : 'giu');
+    return { name, istKurz, re, suche: istKurz ? name : klein(name) };
+  });
+  kassenMuster = { haeufig, groesse: haeufig.size, liste };
+  return liste;
+}
+
+/** Für den Vorfilter ohne Groß-/Kleinschreibung: kann einen Treffer mit Schalter „iu“ nie ausschließen („ſ“ faltet zu „s“) */
+const klein = (s: string) => s.toLowerCase().replace(/ſ/g, 's');
+
+function krankenkassen(text: string, aus: Ausgabe) {
+  // Muster einmal gebaut (seit 1.5.3; vorher je Aufruf für jede Kasse ein neuer regulärer Ausdruck), dazu ein Vorfilter:
+  // Ein Name, der nicht im Text steht, wird nicht gesucht. Reihenfolge und Ergebnis wie zuvor.
+  let textKlein: string | undefined;
+  for (const { name, istKurz, re, suche } of kassen()) {
+    if (!(istKurz ? text : (textKlein ??= klein(text))).includes(suche)) continue;
     for (const m of text.matchAll(re)) {
       if (istKurz) {
         const kontext = /(kasse|kk\b|versichert|krankenkasse|kostenträger|vers\.|krankenversicherung)/.test(davor(text, m.index, 40));

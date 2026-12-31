@@ -193,7 +193,7 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
   let kandidaten: Kandidat[] = [
     ...findeMuster(text, gedaechtnis),
     ...findeDaten(text),
-    ...findeOrte(text, ziffern),
+    ...findeOrte(text, ziffern, klein),
     ...findeAngaben(text),
     ...findeNamen(text, klein, gedaechtnis),
     ...findeBerufe(text, klein),
@@ -300,14 +300,18 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
   angenommen = raster.liste();
   // Akademische Titel direkt vor einer Person gehören zur Stelle ("Frau Dr. Martina Seefeld" → "Dr. Martina Seefeld"),
   // bei allen Personentypen; Anrede (Herr/Frau) bleibt stehen. Der Ersatz übernimmt Titel-Teile unverändert.
+  // Nachbarn über ein Raster statt über alle Stellen (seit 1.5.3; vorher je Person mit Titel über die ganze Liste)
+  const nachbarn = new Raster(angenommen);
   for (const a of angenommen) {
     if (!PERSONEN.has(a.typ)) continue;
     const vor = text.slice(Math.max(0, a.start - 48), a.start);
     const m = TITEL_DAVOR.exec(vor);
     if (!m) continue;
     const s = a.start - m[0].length;
-    if (angenommen.some((b) => b !== a && b.start < a.start && b.ende > s)) continue;
+    if (s < a.start ? nachbarn.ueberlappend({ start: s, ende: a.start }).some((b) => b !== a) : angenommen.some((b) => b !== a && b.start < a.start && b.ende > s)) continue;
     a.start = s;
+    nachbarn.dazu(a); // neue Lage auch in den Blöcken davor auffindbar
+
   }
   angenommen.sort((a, b) => a.start - b.start);
 

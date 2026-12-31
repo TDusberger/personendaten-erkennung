@@ -98,7 +98,7 @@ function adressen(text: string, aus: Kandidat[]) {
 
 const ORT_PRAEFIX = new Set(['bad', 'sankt', 'st.', 'bergisch', 'schwäbisch', 'frankfurt', 'halle', 'mülheim', 'freiburg', 'neustadt', 'villingen', 'rheda', 'markt', 'neu']);
 
-function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schutz[]) {
+function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schutz[], kleinText?: boolean) {
   // Unter einem Tabellenkopf hat die Spalte Vorrang: eine Zahl in der Spalte "Personalnummer" ist keine Postleitzahl,
   // das Wort in der Nachbarspalte kein Ort ("Personalnummer⇥Name⏎77123⇥Konrad Ulmenhof")
   const felder = findeTabellenfelder(text);
@@ -106,6 +106,8 @@ function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schut
   // Auch der Ort: der Wert nach der Postleitzahl steht in einer eigenen Spalte anderer Art ("PLZ⇥Name⏎10115⇥Konrad
   // Ulmenhof"), seit 1.4.1
   const keinOrt = new Bereiche(felder.filter((f) => !f.vermutet && !['ORT', 'ADRESSE'].includes(f.typ)));
+  // „alles klein“ einmal je Text, vom Aufrufer oder erst wenn es gebraucht wird (seit 1.5.3; vorher je Postleitzahl über den ganzen Text)
+  let klein = kleinText;
   const re = /(?<![\p{L}\p{N}.,/:-])(?:D\s?-?\s?)?(\d{5})(?!\d)[ \t]+([\p{L}][\p{L}.]*(?:-[\p{L}][\p{L}.]*)*)(?:[ \t]([\p{L}][\p{L}.]*(?:-[\p{L}]+)*))?(?:[ \t](?:an der|am|im|in der|ob der|vor der|a\.\s?d\.|a\.\s?M\.|\/)\s?[\p{L}][\p{L}.]*)?/gu;
   for (const m of text.matchAll(re)) {
     const ort1 = m[2].length > 4 ? m[2].replace(/\.$/, '') : m[2];
@@ -116,7 +118,7 @@ function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schut
     const bekannt = W.orte.has(n1) || W.gemeinden.has(n1) || W.gemeindenMehrdeutig.has(n1);
     if (!bekannt && (/^\p{Lu}{1,3}\.?$/u.test(m[2]) || /^\p{Ll}{1,3}\.$/u.test(m[2]))) continue;
     // Kleingeschriebenes Wort, das kein bekannter Ort ist, nach einer Nummer ("Probe 77412 eingegangen", seit 1.5.2)
-    if (!bekannt && /^\p{Ll}/u.test(m[2]) && !istKleinschreibText(text)) continue;
+    if (!bekannt && /^\p{Ll}/u.test(m[2]) && !(klein ??= istKleinschreibText(text))) continue;
     // Zweites Wort nur bei typischen Präfixen ("Bad Homburg", "Frankfurt Oder") übernehmen
     const ortAnfang = m.index + m[0].indexOf(ort1, m[0].indexOf(m[1]) + 5);
     let ende = m.index + m[0].length;
@@ -563,11 +565,12 @@ function stationZimmer(text: string, aus: Kandidat[]) {
   }
 }
 
-export function findeOrte(text: string, ziffern: Schutz[] = []): Kandidat[] {
+/** `klein`: Ergebnis von istKleinschreibText(text), falls schon bekannt (sonst bei Bedarf berechnet) */
+export function findeOrte(text: string, ziffern: Schutz[] = [], klein?: boolean): Kandidat[] {
   const aus: Kandidat[] = [];
   const orte = new Set<string>();
   adressen(text, aus);
-  plzOrt(text, aus, orte, ziffern);
+  plzOrt(text, aus, orte, ziffern, klein);
   orteSonst(text, aus, orte);
   verfolgeOrte(text, aus, orte);
   einrichtungen(text, aus);

@@ -98,6 +98,19 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 
 ## Änderungen
 
+**1.5.3** (nur Laufzeit; Gleichheitsbeweis gegen 1.5.2: Korpus, gelesene Texte aller Einlesewege und Lasttexte ohne
+geänderte Stelle)
+
+- **Krankenkassen:** Die Suchmuster werden einmal gebaut und wiederverwendet statt bei jedem Aufruf; ein Vorfilter
+  überspringt Kassen, deren Name im Text gar nicht vorkommt. Werden die Wortlisten neu geladen, entstehen auch die Muster
+  neu. Eine kurze Frage braucht dadurch beim ersten Aufruf rund 30 ms weniger.
+- **Postleitzahl und Ort:** „Alles klein geschrieben?“ wird einmal je Text bestimmt statt je Postleitzahl über den ganzen
+  Text (bei 700 KB mit vielen Postleitzahlen rund 0,9 s weniger).
+- **Titel vor Personen** („Dr.“, „Prof.“) und **Namen aus E-Mail-Adressen** („hmusterfrau@“): kein Lauf über alle Funde
+  bzw. alle Wörter des Textes mehr je Treffer.
+- **E-Mail-Adressen für Namen:** gesucht wird an jedem „@“ statt an jedem Wortanfang (gleiche Treffer).
+- Zusammen: 700 KB Korpustext 3,35 s → 2,14 s, kurze Frage beim ersten Aufruf 139 → 111 ms, danach 0,36 → 0,21 ms.
+
 **1.5.2** (falsche Treffer aus Blindtests und Prüfsets; Gleichheitsbeweis gegen 1.5.1: Korpus, gelesene Texte aller
 Einlesewege und Lasttexte ohne geänderte Stelle)
 

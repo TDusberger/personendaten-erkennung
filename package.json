@@ -1,6 +1,6 @@
 {
   "name": "personendaten-erkennung",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "Regelbasierte Erkennung personenbezogener Angaben in deutschen (medizinischen) Texten. Läuft vollständig lokal, ohne Netz und ohne Sprachmodell.",
   "type": "module",
   "license": "SEE LICENSE IN LIZENZEN.md",
