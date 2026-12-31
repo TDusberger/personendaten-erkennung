@@ -8,6 +8,8 @@ import {
   bekanntesSachwort,
   istGross,
   istKeinName,
+  istKeinWert,
+  keinNameAlsWert,
   istKlein,
   istKuerzel,
   normal,
@@ -401,6 +403,9 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
     if (!a0) continue;
     // "i. V."/"i. A." nur mit großem V/A: "i.v. Kontrastmittel", "i.a." sind Applikationswege
     if (/^i\.\s?[av]$/i.test(m[1]) && !/^i\.\s?[AV]$/.test(m[1])) continue;
+    // "Sr" ist "Schwester" nur mit Punkt oder vor einem großgeschriebenen Namen ("Sr. Anna", "Sr Anna"), nicht in
+    // technischem Text ("sr:users", seit 1.5.4)
+    if (/^sr$/i.test(m[1]) && m[2] !== '.' && !/^(?:[ \t]+|[ \t]*:[ \t]*)\p{Lu}/u.test(text.slice(m.index + m[0].length, m.index + m[0].length + 6))) continue;
     // Ausgeschriebenes Rollen-/Abteilungswort mit Punkt beendet den Satz ("Physiotherapie. Gangschule …"),
     // Abkürzungen mit Punkt ("Pfl.", "Pat.", "Dikt.", "Sr.") nicht
     if (m[2] === '.' && m[1].length >= 5 && /^\p{L}+$/u.test(m[1]) && a0.staerke === 3) continue;
@@ -469,6 +474,18 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
       const n0 = normal(t0);
       if (!W.vornamen.has(n0) && !W.nachnamen.has(n0) && (bekanntesSachwort(t0) || W.fachwoerter.has(n0) || W.fach.has(n0) || W.medizin.has(n0) || W.haeufig.has(n0))) continue;
     }
+    // Etikett mit unpassendem Wert (seit 1.5.4): kein Wert ("Name: Pflichtfeld", "Name: unbekannt") → kein Fund. Ein einzelnes
+    // gewöhnliches Wort, das in keiner Namensliste steht, ist kleingeschrieben kein Name; großgeschrieben kann es ein seltener
+    // Nachname sein ("Name: Brecht", "Patient: Hammer") und wird unsicher gemeldet (Nachtrag 1.5.4). Mit Anrede oder Titel
+    // bleibt es ein Name wie bisher.
+    let unbestaetigt = false;
+    if (a.etikett && !anrede && n.teile.length === 1) {
+      if (istKeinWert(n.teile[0])) continue;
+      if (keinNameAlsWert(n.teile[0])) {
+        if (!/^\p{Lu}/u.test(n.teile[0])) continue;
+        unbestaetigt = true;
+      }
+    }
     // Rolle außerhalb der Medizin ohne Doppelpunkt, Anrede oder Titel: zwei großgeschriebene Wörter oder ein Name aus der Liste
     if (a0.zweiWoerter && !doppelpunkt && !anrede) {
       const echte = n.teile.filter((t) => !/^\p{Lu}\.(?:-\p{Lu}\.)*$/u.test(t) && !istPartikel(t));
@@ -484,9 +501,9 @@ function ueberAusloeser(text: string, klein: boolean): Erwaehnung[] {
       ende: n.ende,
       ...z,
       ausloeser: a,
-      stufe: a.etikett ? 'name-kontext:etikett' : anrede || ausListe ? 'name-kontext' : 'name-kontext:unbekannt',
+      stufe: unbestaetigt ? 'name-kontext:unbestaetigt' : a.etikett ? 'name-kontext:etikett' : anrede || ausListe ? 'name-kontext' : 'name-kontext:unbekannt',
       regel: 'name-kontext',
-      grund: `Name nach „${m[0].trim()}“`,
+      grund: `Name nach „${m[0].trim()}“${unbestaetigt ? ', Name nicht bestätigt' : ''}`,
       prio: 60,
       englischMoeglich: !a.etikett && !anrede && ketten === 0 && !m[2] && ENGLISCHE_ROLLE.test(m[1]),
     });
@@ -786,7 +803,7 @@ function ueberTabelle(text: string): Erwaehnung[] {
   for (const f of findeTabellenfelder(text)) {
     if (!['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON'].includes(f.typ)) continue;
     const a = A(f.typ as PersonTyp, 3, { etikett: true, allgemein: typAllgemeinSpalte(f.etikett, f.typ as PersonTyp) });
-    const vermutet = f.vermutet ? ':vermutet' : '';
+    const vermutet = f.vermutet ? ':vermutet' : f.unbestaetigt ? ':unbestaetigt' : '';
     // Titel am Anfang überspringen
     let p = f.start;
     for (;;) {
@@ -803,7 +820,7 @@ function ueberTabelle(text: string): Erwaehnung[] {
     }
     const n = leseName(text.slice(0, f.ende), p, a, 'aus', true);
     if (!n) continue;
-    aus.push({ start: n.start, ende: n.ende, ...zerlege(n.teile, n.komma), ausloeser: a, regel: 'name-tabelle', stufe: 'name-tabelle' + vermutet, grund: f.vermutet ? `Name in einer Tabellenzeile ohne Spaltenzuordnung, vermutlich „${f.etikett}“` : `Name in einer Tabellenzeile nach „${f.etikett}“`, prio: 62, etikett: f.etikett });
+    aus.push({ start: n.start, ende: n.ende, ...zerlege(n.teile, n.komma), ausloeser: a, regel: 'name-tabelle', stufe: 'name-tabelle' + vermutet, grund: f.vermutet ? `Name in einer Tabellenzeile ohne Spaltenzuordnung, vermutlich „${f.etikett}“` : `Name in einer Tabellenzeile nach „${f.etikett}“${f.unbestaetigt ? ', Name nicht bestätigt' : ''}`, prio: 62, etikett: f.etikett });
   }
   // Nachname und Vorname in getrennten Spalten derselben Zeile ("Birkenfeld;Klara") sind eine Person
   const zeile = (e: Erwaehnung) => text.lastIndexOf('\n', e.start - 1);

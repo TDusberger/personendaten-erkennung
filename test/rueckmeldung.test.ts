@@ -370,3 +370,58 @@ test('Zur Kenntnis: Spaltenkopf „Charge“ ist keine Person; „Techniker bei 
   hat('Name⇥Charge⏎Klara Birkenfeld⇥X12', ['PATIENT:Klara Birkenfeld:sicher'], [/Charge/]);
   hat('Techniker bei Siemens', ['ARBEITGEBER:Siemens:wahrscheinlich'], [/^KRANKENKASSE:/]);
 });
+
+// ---- Version 1.5.4: Nr. 29–32 (Beispiele wörtlich aus der Rückmeldung)
+const nichts = (s: string, typ?: RegExp) => {
+  const f = mitStufe(s).filter((x) => !typ || typ.test(x));
+  assert.deepEqual(f, [], `${JSON.stringify(s)}: ${f.join(' | ')}`);
+};
+
+test('29: ein gewöhnliches Wort nach „Einrichtung:“/„Träger:“ oder in der Spalte „Einrichtung“ ist EINRICHTUNG, unsicher', () => {
+  for (const w of ['Sonnenhang', 'Morgenrot', 'Abendsonne', 'Regenbogen', 'Wiesengrund']) {
+    assert.ok(mitStufe(`Einrichtung: ${w}`).includes(`EINRICHTUNG:${w}:unsicher`), w);
+  }
+  assert.ok(mitStufe('Träger: Sonnenhang').includes('EINRICHTUNG:Sonnenhang:unsicher'));
+  assert.ok(mitStufe('Name⇥Einrichtung⏎Klara Birkenfeld⇥Sonnenhang').includes('EINRICHTUNG:Sonnenhang:unsicher'));
+  // Begründung anders als bei sicher
+  const f = erkenneStufe1('Einrichtung: Sonnenhang')[0];
+  assert.match(f.begruendung, /nicht bestätigt/);
+  assert.doesNotMatch(erkenneStufe1('Einrichtung: Haus Lindental')[0].begruendung, /^Wert nach „Einrichtung:“\/„Träger:“$/);
+  // weiter wie bisher
+  assert.ok(mitStufe('Einrichtung: Lindental').includes('EINRICHTUNG:Lindental:wahrscheinlich'));
+  assert.ok(mitStufe('Einrichtung: St. Agnes').some((x) => x.startsWith('EINRICHTUNG:St. Agnes:')));
+  // Gegenproben aus Nr. 21 gelten weiter
+  nichts('Einrichtung: neue Möbel für das Büro', /^EINRICHTUNG/);
+  nichts('Einrichtung: siehe Anleitung', /^EINRICHTUNG/);
+  nichts('Träger: Stahlträger HEB 200', /^EINRICHTUNG/);
+});
+
+test('30: Passwort nur als ganzes Wort, gewöhnliches Wort ohne „:“/„=“ nie, Satz nach „:“ nie, keine Verfolgung', () => {
+  nichts('Bitte Passwörter regelmäßig ändern.');
+  nichts('Bitte das Passwort ändern. Wir ändern auch den Plan.');
+  nichts('Das Passwort lässt sich zurücksetzen. Die Tür lässt sich öffnen.');
+  nichts('Die Datei passwort.md öffnen');
+  nichts('Passwort: mindestens acht Zeichen');
+  assert.ok(mitStufe('Passwort: Herbst2026!').includes('PASSWORT:Herbst2026!:sicher'));
+});
+
+test('31: Etiketten mit unpassendem Wert ergeben keinen Fund', () => {
+  for (const s of ['Arbeitgeber: unbekannt', 'Arbeitgeber: siehe Vertrag', 'Name: Pflichtfeld', 'Telefon: 8 bis 12 Uhr', 'Fax: 3 Seiten', 'Kasse: 20 Euro', 'Beruf: Schichtarbeit']) nichts(s);
+  // Nachtrag 1.5.4: ein großgeschriebenes Wort in der Namensspalte kann ein seltener Nachname sein – unsicher statt kein Fund
+  assert.deepEqual(mitStufe('Name⇥Größe⇥Farbe⏎Tisch⇥80⇥rot'), ['PATIENT:Tisch:unsicher']);
+});
+
+test('32: Nummer mit Einheit oder Frist danach ist keine Nummer, „Gramm“ kein Ort', () => {
+  for (const s of ['Zimmer 20 Quadratmeter', 'Zimmer 3 Tage gebucht', 'Station 5 Minuten entfernt', 'Konto 12000 Euro überzogen', 'Probe 20250 Gramm', 'Einsendung 20251231 bis Jahresende']) nichts(s);
+});
+
+test('Zur Kenntnis 1.5.4: „sr:users“ ist keine Schwester; Gegenproben aus dem Auftrag werden weiter gefunden', () => {
+  nichts('Der Hash sr:users enthält die Namen.');
+  assert.ok(mitStufe('Einrichtung: Haus Lindental').some((x) => x.startsWith('EINRICHTUNG:Haus Lindental:')));
+  assert.ok(mitStufe('Passwort: Herbst2026!').includes('PASSWORT:Herbst2026!:sicher'));
+  assert.ok(mitStufe('Telefon: 0621 383-4418').includes('TELEFON:0621 383-4418:sicher'));
+  assert.ok(mitStufe('Zimmer 312').includes('ZIMMER:312:sicher'));
+  assert.ok(mitStufe('Station 4B').includes('STATION:4B:sicher'));
+  assert.ok(mitStufe('Kasse: AOK Bayern').includes('KRANKENKASSE:AOK Bayern:sicher'));
+  assert.ok(mitStufe('Arbeitgeber: Spedition Ostermann GmbH').includes('ARBEITGEBER:Spedition Ostermann GmbH:sicher'));
+});

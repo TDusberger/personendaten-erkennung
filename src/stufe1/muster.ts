@@ -9,7 +9,7 @@ import {
   kompakt,
 } from '../pruefsummen.ts';
 import { KRANKENKASSEN, KRANKENKASSEN_KURZ } from '../woerterbuecher/krankenkassen.ts';
-import { W, esc, istWortzeichen, normal, type Kandidat } from './werkzeuge.ts';
+import { MENGE_DANACH, W, esc, istKeinWert, istWortzeichen, normal, type Kandidat } from './werkzeuge.ts';
 import { findeTabellenfelder, istEtikett } from './tabelle.ts';
 import { Raster } from './bereiche.ts';
 
@@ -158,11 +158,6 @@ function profile(text: string, aus: Ausgabe) {
 const TEL_LABEL =
   /(?:tel(?:efon)?\.?(?:-?nr\.?)?|fon|phone|fax|telefax|mobil(?:nr\.?|nummer)?|handy(?:nr\.?)?|rufnummer|durchwahl|durchw\.|dw\.?|app\.|apparat|nebenstelle|kontakt|erreichbar(?: unter)?|nummer|rückruf(?: unter)?|notruf)(?![\p{L}])/giu;
 
-/**
- * Einheit, Zähl- oder Sachwort direkt nach einer Zahl (seit 1.5.2): dann ist die Zahl eine Menge, keine Nummer
- * ("App. 12 Tabletten", "Probe 12345 Stück", "DVR 123 Kanäle", "Apparat 3000 Serie")
- */
-export const MENGE_DANACH = /^[ \t]*(?:stück|stk\.?|tabletten?|tbl\.?|tabl\.?|kapseln?|kps\.?|dragees?|tropfen|trpf\.?|hübe|hub|ampullen?|amp\.?|beutel|btl\.?|flaschen?|packungen?|pckg\.?|dosen|einheiten|ie\b|i\.e\.|mg\b|µg\b|mcg\b|ml\b|l\b|g\b|kg\b|mmol|%|prozent|‰|°|grad\b|mal\b|x\b|uhr\b|h\b|min\b|minuten?|sekunden?|stunden?|tage?n?\b|wochen?\b|monate?n?\b|jahre?n?\b|euro\b|eur\b|€|cent|personen|patient(?:en|innen)?|fälle|exemplare?|seiten?|punkte?|teile|artikel|serien?|modelle?|geräte?|kanäle|kanal|baureihe|reihe|version|watt|volt|bar\b|meter|km\b|cm\b|mm\b)(?![\p{L}])/iu;
 
 function ziffern(s: string): number {
   return (s.match(/\d/g) ?? []).length;
@@ -227,13 +222,19 @@ const EINSCHUB = '(?:[ \\t]*\\([^()\\n]{1,60}\\))?';
 function zugangsdaten(text: string, aus: Ausgabe) {
   // Passwörter
   const pw = new RegExp(
-    `(?<![\\p{L}])(passwort|kennwort|password|passwd|pwd|pw|pass|passphrase|initialpasswort|einmalpasswort|pin|zugangscode)(${EINSCHUB}(?:\\s*[:=]\\s*|${FUELLWORTE}))(?!\\()([^\\s,;]{4,64})`,
+    `(?<![\\p{L}])(passwort|kennwort|password|passwd|pwd|pw|pass|passphrase|initialpasswort|einmalpasswort|pin|zugangscode)(?![\\p{L}])(${EINSCHUB}(?:\\s*[:=]\\s*|${FUELLWORTE}))(?!\\()([^\\s,;]{4,64})`,
     'giu',
   );
   for (const m of text.matchAll(pw)) {
     let wert = m[3].replace(/[.,;)]+$/, '');
     const mitZeichen = /[:=]/.test(m[2].replace(/\([^)]*\)/, ''));
-    if (!mitZeichen && !/[\d\W_]/u.test(wert)) continue; // "Passwort ändern" usw.
+    // Ohne Doppelpunkt oder "=" nur mit Ziffer oder Sonderzeichen: "Passwort ändern", "Passwort lässt sich …" (seit 1.5.4
+    // auch mit Umlaut; vorher zählte "ä" als Sonderzeichen)
+    if (!mitZeichen && !/[^\p{L}]/u.test(wert)) continue;
+    // Ohne Zeichen muss ein Leerraum folgen: "kennwort.txt" ist ein Dateiname (seit 1.5.4)
+    if (!mitZeichen && !/\s/.test(m[2])) continue;
+    // Auch nach Doppelpunkt kein Passwort: ein Wort, das ein Satz fortsetzt ("Passwort: mindestens acht Zeichen", seit 1.5.4)
+    if (gewoehnlichesWort(wert) && /^[ \t]+\p{L}/u.test(text.slice(m.index + m[0].length - m[3].length + wert.length))) continue;
     if (W.funktion.has(normal(wert)) || W.allgemein.has(normal(wert))) continue;
     if (wert.length < 4) continue;
     const start = m.index + m[1].length + m[2].length;
@@ -247,6 +248,8 @@ function zugangsdaten(text: string, aus: Ausgabe) {
     if (!mitZeichen && /^(login|kennung|account)$/i.test(m[1])) continue;
     if (!mitZeichen && !/^[a-z0-9._-]+$/.test(wert)) continue; // ohne Doppelpunkt nur typische Kennungen
     if (W.funktion.has(normal(wert)) || W.allgemein.has(normal(wert))) continue;
+    // Kein Wert und gewöhnliche Wörter sind keine Kennung ("Benutzer: unbekannt", "Benutzername: siehe Vertrag", seit 1.5.4)
+    if (istKeinWert(wert) || gewoehnlichesWort(wert)) continue;
     if (/^\d{1,2}\.\d/.test(wert)) continue;
     const start = m.index + m[1].length + m[2].length;
     aus.push(k('BENUTZERNAME', start, start + wert.length, 'benutzer-kontext', `Kennung nach „${m[1]}“`, 99));
@@ -483,6 +486,14 @@ function aktenzeichen(text: string, aus: Ausgabe) {
   }
 }
 
+/** Gewöhnliches Wort (nur Buchstaben, in den Wortlisten, in keiner Namensliste): weder Passwort ohne Zeichen noch verfolgbar */
+function gewoehnlichesWort(w: string): boolean {
+  if (!/^\p{L}+$/u.test(w)) return false;
+  const n = normal(w);
+  if (W.vornamen.has(n) || W.nachnamen.has(n)) return false;
+  return W.haeufig.has(n) || W.allgemein.has(n) || W.fachwoerter.has(n) || W.englisch.has(n) || W.funktion.has(n) || W.medizin.has(n);
+}
+
 /** Alle gefundenen Kennnummern im ganzen Dokument verfolgen (z. B. in URLs, Verwendungszwecken). */
 function verfolgeWerte(text: string, aus: Ausgabe, werte: Map<string, ErsetzTyp>) {
   // Werte, die mit einem Buchstaben oder einer Ziffer beginnen, können nur an einem Wortanfang stehen: Wortanfänge
@@ -515,6 +526,8 @@ function verfolgeWerte(text: string, aus: Ausgabe, werte: Map<string, ErsetzTyp>
     }
   }
   for (const [wert, typ] of werte) {
+    // Ein gewöhnliches Wort wird nie im Dokument weiterverfolgt, egal welcher Typ (seit 1.5.4)
+    if (gewoehnlichesWort(wert)) continue;
     let treffer: number[];
     if (ANFANG.test(wert)) {
       treffer = stellen.get(wert) ?? [];
@@ -640,6 +653,9 @@ function krankenkassen(text: string, aus: Ausgabe) {
     const start = m.index + m[0].length - m[1].length;
     // Ein Spaltenkopf in der nächsten Zeile ist keine Kasse ("Kostenträger:⏎Name;IK;Kasse", seit 1.4.2)
     if (istEtikett(m[1].split(/\s/)[0])) continue;
+    // Kein Wert und kleingeschriebene gewöhnliche Wörter sind keine Kasse ("Kasse: unbekannt", "Kasse: privat", seit 1.5.4;
+    // das Flag i ließ sie zu). Kleingeschriebene Kassennamen bleiben ("versichert bei der aok")
+    if (istKeinWert(m[1]) || (/^\p{Ll}/u.test(m[1]) && gewoehnlichesWort(m[1].split(/\s/)[0]))) continue;
     aus.push(k('KRANKENKASSE', start, start + m[1].length, 'krankenkasse-kontext', 'Kostenträger nach Versicherungs-Kontext', 66));
   }
 }

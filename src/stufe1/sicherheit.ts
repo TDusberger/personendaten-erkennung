@@ -13,9 +13,11 @@ import type { Sicherheit } from '../typen.ts';
 export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-person'>> = {
   // Namen
   'name-kontext:etikett': 'sicher', // "Name: …", "Patient: …", "Patient<TAB>…"
+  'name-kontext:unbestaetigt': 'unsicher', // nach Namensetikett ein gewöhnliches Wort aus keiner Namensliste ("Name: Brecht", Nachtrag 1.5.4)
   'name-kontext': 'wahrscheinlich', // nach Anrede oder Titel ("Frau …", "Dr. …") oder nach Rolle mit Namen aus der Liste
   'name-kontext:unbekannt': 'unsicher', // nach Rolle ohne Anrede, kein Namensteil in den Namenslisten ("Antragsteller Feldberg")
   'name-tabelle': 'sicher', // unter einem Spaltenkopf ("Name", "Arzt")
+  'name-tabelle:unbestaetigt': 'unsicher', // Namensspalte mit einem gewöhnlichen Wort aus keiner Namensliste ("Brecht", Nachtrag 1.5.4)
   'name-tabelle:vermutet': 'unsicher', // Zeile ohne Tabulatoren unter dem Kopf: Spalte nur vermutet
   'name-kuerzel': 'sicher', // Spalte "Kürzel", "Hz"
   'name-kuerzel:vermutet': 'unsicher',
@@ -41,6 +43,7 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'datum-ungefaehr': 'wahrscheinlich',
   'einrichtung-etikett': 'sicher', // Wert nach "Einrichtung:", "Träger:" (seit 1.5.0)
   'einrichtung-etikett:teilweise': 'wahrscheinlich', // Wert mit nur Einrichtungswort oder nur Eigennamen (seit 1.5.2)
+  'einrichtung-etikett:unbestaetigt': 'unsicher', // ein gewöhnliches Wort allein ("Einrichtung: Sonnenhang", seit 1.5.4)
   'einrichtung-haus': 'wahrscheinlich', // "ins Haus Morgenrot" im Wohn-/Pflegezusammenhang (seit 1.5.0)
   'einrichtung-fach-ort': 'wahrscheinlich', // "Radiologie am Markt Speyer" (seit 1.5.0)
   'einrichtung-verein': 'wahrscheinlich', // "TSV Unterau" (seit 1.5.0) // "Mitte Januar", "Ende Oktober 2025" (seit 1.5.0)
@@ -138,6 +141,7 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   'beruf-kontext': 'wahrscheinlich',
   // Tabellen
   'tabelle-wert': 'sicher', // Wert nach Etikett oder unter Spaltenkopf
+  'tabelle-wert:unbestaetigt': 'unsicher', // Spalte "Einrichtung" oder Namensspalte mit einem gewöhnlichen Wort allein (seit 1.5.4)
   'tabelle-wert:teilweise': 'wahrscheinlich', // Wert passt nur zum Teil zum Typ (Einrichtung ohne Einrichtungswort oder Eigennamen, seit 1.5.2)
   'tabelle-wert:vermutet': 'unsicher', // Zeile ohne Tabulatoren unter einem Tabellenkopf: Spalte nur vermutet
 };

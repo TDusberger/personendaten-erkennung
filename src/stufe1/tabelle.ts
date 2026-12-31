@@ -8,7 +8,7 @@ import type { ErsetzTyp } from '../typen.ts';
 import { keineAllgemeineKennung } from './muster.ts';
 import { istBeruf, mitBerufsendung } from './beruf.ts';
 import { einrichtungsWert } from './orte.ts';
-import { W, istKeinName, normal, siehtWieSachwortAus } from './werkzeuge.ts';
+import { KEIN_WERT, MENGE_DANACH, W, bekanntesSachwort, keinNameAlsWert, istKeinName, normal, siehtWieSachwortAus } from './werkzeuge.ts';
 
 /** Kennnummer-Form (Ziffern ≥ 5 mit Buchstabe oder Bindestrich); dieselbe Regel wie in muster.ts. */
 function kennnummer(w: string): boolean {
@@ -101,7 +101,6 @@ function allgemeineNummer(e: string): boolean {
 const ALTER_AB_90 = /^(?:9\d|1[0-2]\d)(?![\d.,])/;
 
 /** Werte, die keine Angabe sind. */
-const KEIN_WERT = /^(?:unbekannt|keine?|nicht\b|k\.\s?a\.?|entfällt|n\.\s?a\.?|n\/a|–|-+|\?+|ja|nein|siehe\b|s\.\s?o\.?|wie oben|leer|ohne|offen)\b/iu;
 
 export interface Tabellenfeld {
   etikett: string;
@@ -113,6 +112,8 @@ export interface Tabellenfeld {
   vermutet?: boolean;
   /** Wert passt nur zum Teil zum Typ: wahrscheinlich statt sicher (seit 1.5.2, Einrichtung ohne Einrichtungswort oder Eigennamen) */
   teilweise?: boolean;
+  /** Wert ist ein gewöhnliches Wort allein, als Einrichtung oder Name nicht bestätigt (seit 1.5.4) */
+  unbestaetigt?: boolean;
 }
 
 const PERSONEN = new Set<ErsetzTyp>(['PATIENT', 'ANGEHOERIGER', 'ARZT', 'PFLEGE', 'PERSONAL', 'PERSON']);
@@ -337,9 +338,15 @@ function sucheTabellenfelder(text: string): Tabellenfeld[] {
   for (const a of aus) if (a.typ === 'ALTER') a.ende = a.start + ALTER_AB_90.exec(text.slice(a.start, a.ende))![0].length;
   // Einrichtung: der Wert muss zum Typ passen; sicher nur mit Einrichtungswort und Eigennamen (seit 1.5.2)
   return aus.filter((a) => {
+    if (PERSONEN.has(a.typ)) {
+      const w = text.slice(a.start, a.ende);
+      if (!/\s/.test(w) && keinNameAlsWert(w)) a.unbestaetigt = true;
+      return true;
+    }
     if (a.typ !== 'EINRICHTUNG') return true;
     const stufe = einrichtungsWert(text.slice(a.start, a.ende), a.etikett);
     if (stufe === 'wahrscheinlich') a.teilweise = true;
+    if (stufe === 'unsicher') a.unbestaetigt = true;
     return stufe !== null;
   });
 
@@ -464,20 +471,28 @@ function pruefeWert(w: string, typ: ErsetzTyp): boolean {
   if (!/[\p{L}\p{N}]/u.test(w) || w.length > 80 || KEIN_WERT.test(w)) return false;
   // Alter: nur ab 90 ("93", "93 J."), darunter bleibt es stehen
   if (typ === 'ALTER') return ALTER_AB_90.test(w);
+  // Zahl mit Einheit, Zählwort oder Uhrzeit ist bei keinem Typ ein Personenbezug ("Telefon: 8 bis 12 Uhr", "Fax: 3 Seiten",
+  // "Kasse: 20 Euro", seit 1.5.4)
+  const menge = /^\d+(?:[.,]\d+)?(.*)$/u.exec(w);
+  if (menge && MENGE_DANACH.test(menge[1])) return false;
   // Einrichtung: großgeschrieben, mit mindestens einem Wort, das keine Gattung, Fachrichtung und kein Fachwort ist (seit 1.5.0)
   if (typ === 'EINRICHTUNG' && (!/^\p{Lu}/u.test(w) || w.split(/[\s-]+/).every((x) => !/^\p{Lu}/u.test(x) || W.einrichtung.has(normal(x)) || W.fach.has(normal(x)) || W.medizin.has(normal(x))))) return false;
   // Beruf (seit 1.5.2): Besteht der Wert nur aus großgeschriebenen medizinischen oder gewöhnlichen Wörtern, die weder in
   // den Berufslisten stehen noch eine Berufsendung haben, ist er kein Beruf ("Beruf: Fieber"); Angaben wie "arbeitslos" bleiben
   if (typ === 'BERUF') {
     const woerter = w.split(/[\s,/]+/).filter((x) => /^\p{L}/u.test(x));
+    // seit 1.5.4 auch Zusammensetzungen aus gewöhnlichen Wörtern ("Beruf: Schichtarbeit")
     const sachwort = (x: string) => /^\p{Lu}/u.test(x) && !istBeruf(x) && !mitBerufsendung(x) &&
-      (W.haeufig.has(normal(x)) || W.medizin.has(normal(x)) || W.fach.has(normal(x)) || W.wirkstoffe.has(normal(x)) || W.labor.has(normal(x)) || W.allgemein.has(normal(x)) || W.funktion.has(normal(x)));
+      (W.haeufig.has(normal(x)) || bekanntesSachwort(x) || W.medizin.has(normal(x)) || W.fach.has(normal(x)) || W.wirkstoffe.has(normal(x)) || W.labor.has(normal(x)) || W.allgemein.has(normal(x)) || W.funktion.has(normal(x)));
     if (woerter.length && woerter.every(sachwort)) return false;
   }
   if (PERSONEN.has(typ)) {
     // Namen: Wörter groß (oder Titel/Initialen/Partikel), kein Satz
     const woerter = w.split(/\s+/);
     if (woerter.length > 6) return false;
+    // Ein einzelnes gewöhnliches Wort, das in keiner Namensliste steht, ist kleingeschrieben kein Name; großgeschrieben kann es
+    // ein seltener Nachname sein ("Brecht") und wird unten als unbestätigt markiert (seit 1.5.4, Nachtrag)
+    if (woerter.length === 1 && keinNameAlsWert(w) && !/^\p{Lu}/u.test(w)) return false;
     if (!woerter.every((x) => /^(?:\p{Lu}|Dr\.|Prof\.|med\.|von|van|de|zu|der|den|dem|und|u\.|,)/u.test(x) || /^\p{Lu}/u.test(x.replace(/^[(,]/, '')))) return false;
   }
   // Datum: nur mit Datumsangabe (Uhrzeiten allein sind kein Datum)

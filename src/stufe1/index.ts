@@ -14,6 +14,7 @@ import { findeWendungen } from './wendungen.ts';
 import { findeTabellenfelder } from './tabelle.ts';
 import { Belegt, Bereiche, Raster } from './bereiche.ts';
 import {
+  MENGE_DANACH,
   W,
   bisFeldgrenze,
   esc,
@@ -132,12 +133,16 @@ function verbindeBildung(kandidaten: Kandidat[], gesperrt: (k: Kandidat) => bool
 
 /** Begründung eines Tabellenwerts */
 /** Stufe eines Tabellenwerts: Spalte nur vermutet → unsicher, Wert passt nur zum Teil → wahrscheinlich, sonst sicher */
-function feldStufe(f: { vermutet?: boolean; teilweise?: boolean }): string | undefined {
-  return f.vermutet ? 'tabelle-wert:vermutet' : f.teilweise ? 'tabelle-wert:teilweise' : undefined;
+/** Nummernarten, bei denen eine Zahl mit Einheit danach eine Menge ist (seit 1.5.4) */
+const NUMMERN_TYPEN = new Set<string>(['ZIMMER', 'STATION', 'KONTONUMMER', 'AUFTRAGSNUMMER', 'FALLNUMMER', 'PATIENTENNUMMER', 'VORGANGSNUMMER', 'PERSONALNUMMER', 'ARZTNUMMER', 'TELEFON', 'PLZ']);
+
+function feldStufe(f: { vermutet?: boolean; teilweise?: boolean; unbestaetigt?: boolean }): string | undefined {
+  return f.vermutet ? 'tabelle-wert:vermutet' : f.unbestaetigt ? 'tabelle-wert:unbestaetigt' : f.teilweise ? 'tabelle-wert:teilweise' : undefined;
 }
 
-function wertGrund(f: { etikett: string; vermutet?: boolean }): string {
-  return f.vermutet ? `Wert in einer Tabellenzeile ohne Spaltenzuordnung, vermutlich „${f.etikett}“` : `Wert in einer Tabellenzeile nach „${f.etikett}“`;
+function wertGrund(f: { etikett: string; vermutet?: boolean; teilweise?: boolean; unbestaetigt?: boolean }): string {
+  if (f.vermutet) return `Wert in einer Tabellenzeile ohne Spaltenzuordnung, vermutlich „${f.etikett}“`;
+  return `Wert in einer Tabellenzeile nach „${f.etikett}“${f.teilweise || f.unbestaetigt ? ', Name nicht bestätigt' : ''}`;
 }
 
 /**
@@ -207,7 +212,10 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
     // Abrechnungsziffern sind weder Jahr ("2006") noch Rufnummer oder Kennnummer ("11302X")
     .filter((k) => ETIKETTIERT.test(k.regel) || !zifferB.ueberlappt(k))
     // Kontext "allgemein": Station nur mit Etikett ("auf der 3a" ist dort keine Station)
-    .filter((k) => !(allgemein && k.regel === 'station-auf'));
+    .filter((k) => !(allgemein && k.regel === 'station-auf'))
+    // Zahl mit Einheit, Zählwort oder Frist danach ist eine Menge, keine Nummer – für alle Nummernarten (seit 1.5.4:
+    // "Zimmer 20 Quadratmeter", "Station 5 Minuten entfernt", "Konto 12000 Euro überzogen", "Probe 20250 Gramm")
+    .filter((k) => !(NUMMERN_TYPEN.has(k.typ) && /^\d+$/.test(text.slice(k.start, k.ende)) && MENGE_DANACH.test(text.slice(k.ende, k.ende + 40))));
   const schutz = [...findeSchutz(text), ...ziffern];
   const eigene = bereicheVon(text, opt.eigeneEinrichtungen ?? []);
   const schutzB = new Bereiche(schutz), eigeneB = new Bereiche(eigene);

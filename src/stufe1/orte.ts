@@ -10,6 +10,8 @@ import {
   bekanntesSachwort,
   esc,
   hatSachEndung,
+  MENGE_DANACH,
+  istKuerzel,
   istKeinName,
   istKleinschreibText,
   normal,
@@ -116,6 +118,8 @@ function plzOrt(text: string, aus: Kandidat[], orte: Set<string>, ziffern: Schut
     if (W.funktion.has(n1) || (W.allgemein.has(n1) && !W.orte.has(n1))) continue;
     // Einheiten und Abkürzungen nach einer Zahl ("10000 IE.", "AB12345 lt."): kein Ort
     const bekannt = W.orte.has(n1) || W.gemeinden.has(n1) || W.gemeindenMehrdeutig.has(n1);
+    // Einheit nach der Zahl ("Probe 20250 Gramm", seit 1.5.4): eine Menge, kein Ort
+    if (!bekannt && MENGE_DANACH.test(text.slice(m.index + m[0].indexOf(m[1]) + 5, m.index + m[0].length))) continue;
     if (!bekannt && (/^\p{Lu}{1,3}\.?$/u.test(m[2]) || /^\p{Ll}{1,3}\.$/u.test(m[2]))) continue;
     // Kleingeschriebenes Wort, das kein bekannter Ort ist, nach einer Nummer ("Probe 77412 eingegangen", seit 1.5.2)
     if (!bekannt && /^\p{Ll}/u.test(m[2]) && !(klein ??= istKleinschreibText(text))) continue;
@@ -279,25 +283,38 @@ const RECHTSFORM = /^(?:e\.?V\.?|gGmbH|GmbH|gAG|AG|eG|KG|\p{Lu}\p{L}*(?:stiftung
  * mit einem gewöhnlichen Wort oder mit Artikel + Sachwort beginnt ("neue Möbel", "siehe Anleitung"). Nach "Träger" muss
  * der Wert wie eine Organisation aussehen (Einrichtungswort oder Rechtsform), sonst ist es ein Bauteil ("Stahlträger").
  */
-export function einrichtungsWert(wert: string, etikett: string): 'sicher' | 'wahrscheinlich' | null {
+export function einrichtungsWert(wert: string, etikett: string): 'sicher' | 'wahrscheinlich' | 'unsicher' | null {
   const woerter = wert.split(/[\s/]+/).map((x) => x.replace(/^[„"(]+|[“",;:)]+$/g, '')).filter(Boolean);
   if (!woerter.length || !/^\p{Lu}/u.test(woerter[0])) return null;
   const n0 = normal(woerter[0]);
   const gattung = (x: string) => W.einrichtung.has(normal(x)) || istEinrichtungsKompositum(x);
   const artikel = /^(?:der|die|das|den|dem|des|ein|eine|einen|einem|einer)$/.test(n0);
+  // Ein einzelnes großgeschriebenes Wort, das gewöhnlich ist oder aus gewöhnlichen Wörtern besteht ("Sonnenhang",
+  // "Regenbogen", seit 1.5.4): als Name möglich, aber nicht bestätigt; kein Fund nur bei eindeutigen Sachwörtern
+  const einzeln = () => (woerter.length === 1 && /^\p{Lu}\p{Ll}/u.test(woerter[0]) && !eindeutigesSachwort(woerter[0], etikett) ? 'unsicher' : null);
   if (artikel && woerter[1] && !gattung(woerter[1]) && !eigenname(woerter[1])) return null;
   if (!artikel && !gattung(woerter[0]) && !eigenname(woerter[0]) && (W.haeufig.has(n0) || W.allgemein.has(n0) || W.funktion.has(n0))) {
     // erstes Wort gewöhnlich: nur ein Name, wenn ein Einrichtungswort folgt ("Brücke Westerland" bleibt über den Eigennamen)
-    if (!woerter.slice(1).some((x) => gattung(x) || eigenname(x))) return null;
+    if (!woerter.slice(1).some((x) => gattung(x) || eigenname(x))) return einzeln();
   }
   const einr = woerter.some(gattung) || woerter.some((x) => RECHTSFORM.test(x));
   const eigen = woerter.some((x) => !/\d/.test(x) && eigenname(x) && !gattung(x) && !RECHTSFORM.test(x) && (W.orte.has(normal(x)) || W.gemeinden.has(normal(x)) || W.nachnamen.has(normal(x)) || W.vornamen.has(normal(x)) || !bekanntesSachwort(x)));
   // weiteres großgeschriebenes Wort, das kein Fachwort ist ("Pflegeheim Sonne"): wie ein Name, aber nicht sicher
   const weiteres = woerter.some((x) => /^\p{Lu}\p{Ll}/u.test(x) && !gattung(x) && !RECHTSFORM.test(x) && !W.fach.has(normal(x)) && !W.medizin.has(normal(x)) && !W.funktion.has(normal(x)) && !artikelWort(x));
-  if (/träger/i.test(etikett) && !einr) return null;
+  if (/träger/i.test(etikett) && !einr) return einzeln();
   if (einr && eigen) return 'sicher';
   if (eigen || (einr && weiteres)) return 'wahrscheinlich';
-  return null;
+  return einzeln();
+}
+
+/** Eindeutig ein Sachwort, nie Name einer Einrichtung ("Möbelwagen" nicht, "Behandlung", "Montag", "Stahlträger" nach "Träger:") */
+function eindeutigesSachwort(x: string, etikett: string): boolean {
+  const n = normal(x);
+  return x.split('-').some((t) => hatSachEndung(t)) || ZEITWORT.test(n) || istKuerzel(x) ||
+    W.medizin.has(n) || W.fach.has(n) || W.funktion.has(n) || W.wirkstoffe.has(n) || W.labor.has(n) || W.abk.has(n) ||
+    W.diagnosen.has(n) || W.berufe.has(n) || W.einrichtung.has(n) || W.arzneimittel.has(n) || W.produkte.has(n) ||
+    // das Etikett selbst im Wort ("Träger: Stahlträger", "Einrichtung: Wohnungseinrichtung")
+    n.includes(normal(etikett).replace(/^(?:pflege|wohn|einrichtungs)/, ''));
 }
 const artikelWort = (x: string) => /^(?:der|die|das|den|dem|des|ein|eine)$/i.test(x);
 
@@ -411,7 +428,9 @@ function einrichtungen(text: string, aus: Kandidat[]) {
     const stufe = einrichtungsWert(wert, m[1]);
     if (!stufe) continue;
     const s = m.index + m[0].length - m[2].length;
-    add(aus, 'EINRICHTUNG', s, s + wert.length, 'einrichtung-etikett', 'Wert nach „Einrichtung:“/„Träger:“', 67, true, stufe === 'sicher' ? undefined : 'einrichtung-etikett:teilweise');
+    // Begründung nennt, ob der Name bestätigt ist (seit 1.5.4: Einrichtungswort und Eigenname)
+    const grund = stufe === 'sicher' ? 'Wert nach „Einrichtung:“/„Träger:“' : 'Wert nach „Einrichtung:“/„Träger:“, Name nicht bestätigt';
+    add(aus, 'EINRICHTUNG', s, s + wert.length, 'einrichtung-etikett', grund, 67, true, stufe === 'sicher' ? undefined : stufe === 'wahrscheinlich' ? 'einrichtung-etikett:teilweise' : 'einrichtung-etikett:unbestaetigt');
   }
   hausMitNamen(text, aus);
   fachMitOrt(text, aus);

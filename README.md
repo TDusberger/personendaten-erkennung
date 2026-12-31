@@ -48,7 +48,7 @@ in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
 |---|---|---|
 | `sicher` | Prüfziffer stimmt, Feld mit Etikett („Name:“, „Pat.-Nr.“) oder Spaltenkopf, E-Mail, Telefon im Muster | `name-kontext:etikett`, `name-tabelle`, `name-kuerzel`, `datum-numerisch`, `datum-iso`, `datum-monatsname`, `geburtsdatum-kontext`, `alter-90`, `iban-pruefsumme`, `kvnr-pruefsumme`, `rvnr-pruefsumme`, `steuer-id-pruefsumme`, `kreditkarte-luhn`, `kvnr-label`, `svnr-label`, `fallnummer-kontext`, `patientennummer-kontext`, `auftragsnummer-kontext`, `vorgangsnummer-kontext`, `personalnummer-kontext`, `arztnummer-kontext`, `ausweis-kontext`, `ik-kontext`, `kontonummer-kontext`, `bankleitzahl-kontext`, `aktenzeichen-etikett`, `nummer-verfolgt`, `email`, `telefon-kontext`, `telefon-national`, `telefon-international`, `benutzer-kontext`, `passwort-kontext`, `schluessel-kontext`, `rechner-kontext`, `profil-adresse`, `ipv4`, `ipv6`, `plz-kontext`, `krankenkasse-woerterbuch`, `station`, `zimmer`, `merkmal-formular`, `arbeitgeber-etikett`, `einrichtung-etikett`, `tabelle-wert` |
 | `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-gruss`, `name-initiale`, `name-initialen`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-ungefaehr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-vor-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-ortsteil`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `einrichtung-haus`, `einrichtung-fach-ort`, `einrichtung-verein`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext`, `einrichtung-etikett:teilweise`, `tabelle-wert:teilweise` |
-| `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `name-gruss:rolle`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet` |
+| `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `name-gruss:rolle`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet`, `einrichtung-etikett:unbestaetigt`, `tabelle-wert:unbestaetigt`, `name-kontext:unbestaetigt`, `name-tabelle:unbestaetigt` |
 | wie die Person | Verfolgte Namen haben die Stufe der sichersten Erwähnung derselben Person | `name-verfolgt` |
 
 - Unterfälle (`regel:unterfall`) ändern nur die Stufe, nicht das Feld `regel`: `name-kontext:etikett` (nach „Name:“,
@@ -57,9 +57,16 @@ in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
   `name-woerterbuch:unbekannt` (Nachname in keiner Liste), `name-woerterbuch:vorname` (Vorname allein);
   `ort-gemeinde:mehrdeutig` (Gemeinde, deren Name auch ein Wort ist); `…:vermutet` (Tabellenzeile ohne Tabulatoren, Spalte
   nur vermutet); `einrichtung-etikett:teilweise` und `tabelle-wert:teilweise` (seit 1.5.2: Wert nach „Einrichtung:“/
-  „Träger:“ mit Eigenname oder Einrichtungswort, aber nicht beidem).
-- **Grundsatz seit 1.5.2:** `sicher` nur mit Etikett **und** einem Wert, der zum Etikett passt. Passt der Wert nicht (ein
-  Satz, eine Menge mit Einheit), gibt es keinen Fund.
+  „Träger:“ mit Eigenname oder Einrichtungswort, aber nicht beidem); `einrichtung-etikett:unbestaetigt` und
+  `tabelle-wert:unbestaetigt` (seit 1.5.4: ein einzelnes gewöhnliches Wort, „Einrichtung: Sonnenhang“);
+  `name-kontext:unbestaetigt` und `name-tabelle:unbestaetigt` (seit 1.5.4: nach einem Namensetikett oder in einer
+  Namensspalte ein großgeschriebenes gewöhnliches Wort, das in keiner Namensliste steht, „Name: Brecht“). Die Begründung
+  lautet bei diesen Unterfällen „… Name nicht bestätigt“.
+- **Grundsatz seit 1.5.2, seit 1.5.4 für alle Etiketten:** `sicher` nur mit Etikett **und** einem Wert, der zum Etikett
+  passt. Passt der Wert nicht (ein Satz, ein Platzhalter wie „unbekannt“ oder „siehe Vertrag“, eine Menge mit Einheit
+  oder Frist wie „3 Seiten“, „8 bis 12 Uhr“, „bis Jahresende“), gibt es keinen Fund; ein einzelnes gewöhnliches Wort nach
+  „Einrichtung:“ oder einem Namensetikett ist höchstens `unsicher` (seltene Nachnamen wie „Brecht“ gehen nie verloren).
+  Ein gewöhnliches Wort wird nie im Dokument weiterverfolgt.
 - Liegt ein Fund in einem Tabellenfeld passender Art (Etikett oder Spaltenkopf), ist er mindestens so sicher wie der
   Tabellenwert („Klara Birkenfeld“ unter „Name“: sicher, auch wenn die Namensregel allein unsicher wäre).
 
@@ -97,6 +104,33 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.5.4** (Rückmeldung Nr. 29–32: „sicher“ nur mit passendem Wert, jetzt für alle Etiketten; Gleichheitsbeweis gegen
+1.5.3: Korpus, gelesene Texte aller Einlesewege und Lasttexte ohne geänderte Stelle)
+
+- **Einrichtung mit einem gewöhnlichen Wort** (Nr. 29, Rückschritt aus 1.5.2): „Einrichtung: Sonnenhang“, „Träger:
+  Regenbogen“ und die Spalte „Einrichtung“ ergeben wieder EINRICHTUNG, jetzt `unsicher`
+  (`einrichtung-etikett:unbestaetigt`, `tabelle-wert:unbestaetigt`). Kein Fund nur bei eindeutigen Sachwörtern
+  (Sach-Endung, Fach-, Medizin-, Funktions-, Berufs- und Zeitwörter, das Etikett im Wort wie „Stahlträger“) und bei
+  Sätzen. Die Begründung nennt bei `…:teilweise` und `…:unbestaetigt` „Name nicht bestätigt“.
+- **Passwort** (Nr. 30): „Pass“, „Passwort“, „Kennwort“ … nur als ganzes Wort („Passwörter“, „passwort.md“,
+  „kennwort.txt“ nicht). Ohne „:“ oder „=“ nur Werte mit Ziffer oder Sonderzeichen (vorher zählten Umlaute als
+  Sonderzeichen: „Passwort ändern“). Nach „:“ kein gewöhnliches Wort, das ein Satz fortsetzt („Passwort: mindestens acht
+  Zeichen“).
+- **Ein gewöhnliches Wort wird nie weiterverfolgt**, egal welcher Typ (Werteverfolgung; Namen mit Sachwort-Form wurden
+  schon bisher nur mit Anrede oder Titel verfolgt).
+- **Etiketten mit unpassendem Wert** (Nr. 31): Platzhalter („unbekannt“, „siehe …“, „Pflichtfeld“, „bitte eintragen“,
+  „folgt“ u. a.) nach allen Etiketten, kleingeschriebene gewöhnliche Wörter nach Namensetiketten und in Namensspalten
+  („Name: tisch“), Sachwort-Zusammensetzungen nach „Beruf:“ („Schichtarbeit“), Kleingeschriebenes
+  nach „Arbeitgeber:“, „Kasse:“, „Benutzer:“ (das Flag `i` ließ es durch) → kein Fund.
+- **Seltene Nachnamen, die auch Wörter sind:** Ein großgeschriebenes gewöhnliches Wort aus keiner Namensliste nach einem
+  Namensetikett (Name, Nachname, Patient, Angehörige …) oder in einer Namensspalte wird immer gemeldet, `unsicher`
+  („Name: Brecht“, „Nachname⇥Vorname⏎Brecht⇥Anna“, auch „Patient: Tisch“). Namen aus den Listen bleiben `sicher`.
+- **Zahl mit Einheit, Bereich oder Frist** (Nr. 32): für alle Nummernarten (Zimmer, Station, Konto, Probe, Einsendung,
+  Fall-, Vorgangs-, Personalnummer, Telefon) und Tabellenwerte kein Fund. Neu als Einheit: Gramm, Liter,
+  Quadratmeter/qm, Betten, Plätze, Nächte u. a.; Bereiche („8 bis 12 Uhr“, „3–5 Tage“); Fristen mit „Ende“/„Anfang“
+  („bis Jahresende“, „zum Monatsende“). Nach einer Einheit auch kein Ort („Probe 20250 Gramm“).
+- **„Sr“** ist „Schwester“ nur mit Punkt oder vor einem großgeschriebenen Namen („sr:users“ nicht).
 
 **1.5.3** (nur Laufzeit; Gleichheitsbeweis gegen 1.5.2: Korpus, gelesene Texte aller Einlesewege und Lasttexte ohne
 geänderte Stelle)

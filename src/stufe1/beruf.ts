@@ -1,5 +1,5 @@
 // Beruf und Arbeitgeber – nur im Kontext ("arbeitet als", "ist …", "von Beruf", Klammer nach Namen).
-import { W, istKeinName, istKlein, normal, tokens, type Kandidat } from './werkzeuge.ts';
+import { MENGE_DANACH, W, istKeinName, istKeinWert, istKlein, normal, tokens, type Kandidat } from './werkzeuge.ts';
 
 export function istBeruf(wort: string): boolean {
   // Wikidata-Liste (seit 1.5.0): genaue Form, männlich oder weiblich ("Raumausstatterin", "Glasbläserin")
@@ -159,8 +159,13 @@ export function findeBerufe(text: string, kleinText: boolean): Kandidat[] {
     if (ag) aus.push({ typ: 'ARBEITGEBER', start: ag[0], ende: ag[1], regel: 'arbeitgeber-kontext', begruendung: 'Arbeitgeber nach „arbeitet/beschäftigt bei“', prio: 67, wortbasiert: true });
   }
   for (const m of text.matchAll(/(?<![\p{L}])(?:arbeitgeber|firma|betrieb)[ \t]*:[ \t]*([\p{Lu}][^\n,;]{2,60})/giu)) {
+    const wert = m[1].trimEnd();
+    // Wert muss zum Etikett passen (seit 1.5.4): großgeschrieben (das Flag i ließ auch "unbekannt" zu), kein Platzhalter
+    // ("siehe Vertrag"), keine Menge ("20 Euro"). Ein einzelnes gewöhnliches Wort bleibt sicher: Firmennamen stehen oft
+    // in den Wortlisten ("Bosch", "Siemens")
+    if (!/^\p{Lu}/u.test(wert) || istKeinWert(wert) || (/^\d/.test(wert) && MENGE_DANACH.test(wert.replace(/^\d+(?:[.,]\d+)?/, '')))) continue;
     const s = m.index + m[0].length - m[1].length;
-    aus.push({ typ: 'ARBEITGEBER', start: s, ende: s + m[1].trimEnd().length, regel: 'arbeitgeber-etikett', begruendung: 'Wert nach „Arbeitgeber:“', prio: 67, wortbasiert: true });
+    aus.push({ typ: 'ARBEITGEBER', start: s, ende: s + wert.length, regel: 'arbeitgeber-etikett', begruendung: 'Wert nach „Arbeitgeber:“', prio: 67, wortbasiert: true });
   }
   return aus;
 }

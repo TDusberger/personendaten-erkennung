@@ -333,6 +333,23 @@ export function istKleinschreibText(text: string): boolean {
   return klein / t.length >= 0.7;
 }
 
+/**
+ * Einheit, Zähl- oder Sachwort direkt nach einer Zahl (seit 1.5.2): dann ist die Zahl eine Menge, keine Nummer
+ * ("App. 12 Tabletten", "Probe 12345 Stück", "DVR 123 Kanäle", "Apparat 3000 Serie"). Seit 1.5.4 auch Gewichte, Flächen
+ * und Rauminhalte ("Probe 20250 Gramm", "Zimmer 20 Quadratmeter"), Bereiche ("8 bis 12 Uhr", "3–5 Tage") und
+ * Fristen mit „Ende“ ("Einsendung 20251231 bis Jahresende").
+ */
+const EINHEIT = '(?:stück|stk\\.?|tabletten?|tbl\\.?|tabl\\.?|kapseln?|kps\\.?|dragees?|tropfen|trpf\\.?|hübe|hub|ampullen?|amp\\.?|beutel|btl\\.?|flaschen?|packungen?|pckg\\.?|dosen|einheiten|ie\\b|i\\.e\\.|mg\\b|µg\\b|mcg\\b|ml\\b|l\\b|g\\b|kg\\b|mmol|%|prozent|‰|°|grad\\b|mal\\b|x\\b|uhr\\b|h\\b|min\\b|minuten?|sekunden?|stunden?|betten|plätze|tage?n?\\b|wochen?\\b|monate?n?\\b|jahre?n?\\b|euro\\b|eur\\b|€|cent|personen|patient(?:en|innen)?|fälle|exemplare?|seiten?|punkte?|teile|artikel|serien?|modelle?|geräte?|kanäle|kanal|baureihe|reihe|version|watt|volt|bar\\b|meter|km\\b|cm\\b|mm\\b|gramm|kilogramm|milligramm|mikrogramm|liter|litern|quadratmetern?|qm\\b|m²|m2\\b|kubikmetern?|m³|zentimetern?|millimetern?|kilometern?|metern|std\\.?|sek\\.?|nächte|nächten|übernachtungen)(?![\\p{L}])';
+export const MENGE_DANACH = new RegExp(
+  `^[ \\t]*(?:(?:[–-]|bis)[ \\t]*\\d+(?:[.,]\\d+)?[ \\t]*)?${EINHEIT}|^[ \\t]+(?:bis|zum|zur|ab)[ \\t]+(?:(?:jahres|monats|wochen|quartals|semester)?ende|(?:jahres|monats|quartals)?anfang)(?![\\p{L}])`,
+  'iu',
+);
+
+/** Kein Wert nach einem Etikett ("unbekannt", "siehe Vertrag", "k. A."); gilt für alle Etikettregeln */
+// seit 1.5.4 auch Platzhalter aus Formularen ("Name: Pflichtfeld", "Telefon: bitte eintragen")
+export const KEIN_WERT = /^(?:unbekannt|keine?|nicht\b|k\.\s?a\.?|entfällt|n\.\s?a\.?|n\/a|–|-+|\?+|ja|nein|siehe\b|s\.\s?o\.?|wie oben|leer|ohne|offen|pflicht(?:feld|angabe)|platzhalter|freitext|optional|bitte\b|eintragen|ausfüllen|folgt\b|xxx+|tbd\b)\b/iu;
+export const istKeinWert = (w: string): boolean => KEIN_WERT.test(w.trim());
+
 export function esc(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -415,6 +432,17 @@ export function bekanntesSachwort(w: string): boolean {
     istKeinName(w) || W.eponyme.has(n) || W.produkte.has(n) || W.diagnosen.has(n) || W.berufe.has(n) ||
     W.haeufig.has(n) || W.fachwoerter.has(n) || W.arzneimittel.has(n) || zusammengesetzt(n)
   );
+}
+
+/**
+ * Unpassender Wert nach einem Namensetikett (seit 1.5.4): ein Wort mit Kleinbuchstaben (keine Initialen, kein Kürzel),
+ * das in keiner Namensliste, aber direkt in einer Wortliste steht ("Pflichtfeld" fängt KEIN_WERT, "Tisch", "Fieber").
+ * Zusammensetzungen zählen nicht: viele Familiennamen sind welche ("Oberlaender", "Sonnenschein").
+ */
+export function keinNameAlsWert(w: string): boolean {
+  if (!/\p{Ll}/u.test(w) || istName(w)) return false;
+  const n = normal(w);
+  return W.haeufig.has(n) || istKeinName(w);
 }
 
 function istName(w: string): boolean {
