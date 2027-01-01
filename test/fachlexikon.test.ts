@@ -3,11 +3,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { erkenneStufe1, ladeWoerterbuecher } from '../src/index.ts';
+import { erkenneStufe1, ladeFachlexikon, ladeWoerterbuecher } from '../src/index.ts';
 import { imFachlexikon, istMarkerKuerzel, W } from '../src/bausteine.ts';
 import { normal } from '../src/stufe1/werkzeuge.ts';
 
-await ladeWoerterbuecher();
+await Promise.all([ladeWoerterbuecher(), ladeFachlexikon()]); // das Fachlexikon seit 1.6.2 eigens
 const personen = (s: string) => erkenneStufe1(s.replace(/⏎/g, '\n')).filter((f) => /^(?:PERSON|PATIENT|ARZT|PFLEGE|PERSONAL|ANGEHOERIGER)$/.test(f.typ)).map((f) => f.text);
 
 test('Fachwörter aus Pathologie und Labor stehen im Fachlexikon (auch gebeugt)', () => {

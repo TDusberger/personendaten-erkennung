@@ -24,12 +24,14 @@ import {
   woerterbuecherGeladen,
   istKleinschreibText,
   ladeWoerterbuecher,
+  ladeFachlexikon,
+  fachlexikonGeladen,
   normal,
   type Kandidat,
   type Schutz,
 } from './werkzeuge.ts';
 
-export { ladeWoerterbuecher, woerterbuecherGeladen };
+export { fachlexikonGeladen, ladeFachlexikon, ladeWoerterbuecher, woerterbuecherGeladen };
 
 export type { Schutz };
 

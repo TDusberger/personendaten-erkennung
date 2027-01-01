@@ -1,8 +1,9 @@
 // Bausteine der Erkennung für Anwendungen, die darauf aufsetzen (Ersatzwerte, Verdachtsstellen, Datumsverschiebung).
 // Weniger stabil als die Hauptschnittstelle: kann sich mit jeder Version ändern, deshalb die Version fest einbinden.
 
-// Wörter und Wortlisten. Die nachgeladenen Listen in W brechen vor ladeWoerterbuecher() mit einem Fehler ab.
-export { abstand, bekanntesSachwort, esc, imFachlexikon, istKuerzel, istMarkerKuerzel, MEHRDEUTIGE_ORTE, normal, siehtWieSachwortAus, tokens, W, type Token } from './stufe1/werkzeuge.ts';
+// Wörter und Wortlisten. Die nachgeladenen Listen in W brechen vor ladeWoerterbuecher() mit einem Fehler ab; das
+// Fachlexikon (imFachlexikon, W.fachlexikon) ist bis ladeFachlexikon() leer (seit 1.6.2).
+export { abstand, bekanntesSachwort, esc, fachlexikonGeladen, imFachlexikon, ladeFachlexikon, istKuerzel, istMarkerKuerzel, MEHRDEUTIGE_ORTE, normal, siehtWieSachwortAus, tokens, W, type Token } from './stufe1/werkzeuge.ts';
 export { BERUFE } from './woerterbuecher/berufe.ts';
 export { DEUTSCH as NACHNAMEN_DEUTSCH } from './woerterbuecher/nachnamen.ts';
 export {

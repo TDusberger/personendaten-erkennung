@@ -21,7 +21,7 @@ npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch 
 ```js
 import { erkenneStufe1, ladeWoerterbuecher } from 'personendaten-erkennung';
 
-await ladeWoerterbuecher(); // einmal: lädt rund 2,2 MB Wortlisten nach (gzip 0,9 MB)
+await ladeWoerterbuecher(); // einmal: lädt rund 1,75 MB Wortlisten nach (gzip 0,7 MB)
 const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // synchron
 // [{ typ: 'PATIENT', start: 5, ende: 24, text: 'Ludwig Brandstätter', regel: …, begruendung: …, entitaet: …, sicherheit: 'wahrscheinlich' }, …]
 ```
@@ -33,6 +33,10 @@ const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // sy
 - `schutzbereiche(text)` nennt Stellen, die keine Personendaten sind (Eponyme, Wirkstoffe, Abrechnungsziffern …), mit Grund.
 - **Vor `ladeWoerterbuecher()` bricht jede Erkennung mit einem Fehler ab** – sie läuft nie still mit weniger Wörtern.
 - Schlägt `ladeWoerterbuecher()` fehl (Netz), lädt der nächste Aufruf neu.
+- **Fachlexikon nur auf Wunsch (seit 1.6.2):** `imFachlexikon()` und `W.fachlexikon` (aus `/bausteine`, nur für eigene
+  Verdachtsstellen; die Erkennung nutzt sie nicht) brauchen vorher `await ladeFachlexikon()` – rund 490 kB (gzip rund
+  210 kB), nicht mehr in `ladeWoerterbuecher()`. Ohne geladenes Lexikon liefert `imFachlexikon()` `false`, ohne Fehler.
+  `fachlexikonGeladen()` sagt, ob es geladen ist.
 - `{ eigeneEinrichtungen: ['Universitätsklinikum Musterstadt'] }` als zweiter Parameter lässt eigene Einrichtungen stehen.
 - `{ kontext: 'allgemein' }` für Texte außerhalb der Medizin (siehe unten); Standard ist `'medizin'`.
 - `sicherheit` an jedem Fund: `'sicher'`, `'wahrscheinlich'` oder `'unsicher'` (siehe unten).
@@ -99,12 +103,21 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 
 | Einstieg | Inhalt |
 |---|---|
-| `personendaten-erkennung` | `ladeWoerterbuecher`, `erkenneStufe1`, `erkenneStufe1Detail`, `schutzbereiche`, `zusammenziehen`, `ERSETZ_TYPEN`, Typen `Fund`, `ErsetzTyp` … |
+| `personendaten-erkennung` | `ladeWoerterbuecher`, `ladeFachlexikon`, `erkenneStufe1`, `erkenneStufe1Detail`, `schutzbereiche`, `zusammenziehen`, `ERSETZ_TYPEN`, Typen `Fund`, `ErsetzTyp` … |
 | `personendaten-erkennung/bausteine` | Wortlisten, Datums- und Prüfsummenfunktionen, einzelne Regeln; weniger stabil, Version fest einbinden |
 | `personendaten-erkennung/ersatzdaten` | Gemeinden mit PLZ und Einwohnerzahl, Geschlecht von Vornamen (für erfundene Ersatzwerte; groß, mit `import()` laden) |
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.6.2** (Wunsch aus dem Anonymitäts-Check: Fachwortlisten nur laden, wer sie braucht; Gleichheitsbeweis gegen 1.6.1:
+Korpus, gelesene Texte aller Einlesewege und Lasttexte ohne geänderte Stelle)
+
+- **Neu `ladeFachlexikon()`** (auch in `/bausteine`, dazu `fachlexikonGeladen()`): lädt die Fachwortlisten aus Wikidata
+  und Wiktionary (`W.fachlexikon`). **`ladeWoerterbuecher()` lädt sie nicht mehr** und wird dadurch rund 490 kB kleiner
+  (gzip rund 210 kB). `imFachlexikon()` liefert vor dem Laden `false`, ohne Fehler. Wer Verdachtsstellen mit
+  `imFachlexikon()` baut, muss `ladeFachlexikon()` zusätzlich abwarten, sonst würden Fachwörter wieder als mögliche
+  Namen gelten.
 
 **1.6.1** (Rückmeldung Nr. 33 und 34: allgemeine Regeln gegen unpassende Werte nach Etiketten; Gleichheitsbeweis gegen
 1.6.0: Korpus, gelesene Texte aller Einlesewege und Lasttexte ohne geänderte Stelle)

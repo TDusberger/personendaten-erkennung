@@ -1,6 +1,7 @@
 // Öffentliche Schnittstelle: Wörterbücher laden, Text → Funde.
 //
 //   await ladeWoerterbuecher();          // einmal; lädt die großen Wortlisten nach
+//   await ladeFachlexikon();             // nur für Verdachtsstellen mit imFachlexikon() (seit 1.6.2)
 //   const funde = erkenneStufe1(text);   // synchron
 //   const sitzung = erstelleSitzung();   // langer Text in Stücken: sitzung.erkenne(stueck) je Stück
 //
@@ -11,7 +12,9 @@ export {
   erkenneStufe1,
   erkenneStufe1Detail,
   erstelleSitzung,
+  fachlexikonGeladen,
   istErhaltText,
+  ladeFachlexikon,
   ladeWoerterbuecher,
   schutzbereiche,
   WENDUNG,

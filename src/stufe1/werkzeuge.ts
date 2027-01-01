@@ -71,10 +71,13 @@ const nachgeladen = {
   englisch: new Set<string>(),
   namensbremse: new Set<string>(),
   berufeWikidata: new Set<string>(),
-  fachlexikon: new Set<string>(),
 };
+/** Wird erst mit ladeFachlexikon() gefüllt (seit 1.6.2; vorher mit ladeWoerterbuecher()) */
+const fachlexikon = new Set<string>();
 let laden: Promise<void> | null = null;
 let bereit = false;
+let lexikonLaden: Promise<void> | null = null;
+let lexikonBereit = false;
 
 /** Bricht ab, solange die Wörterbücher fehlen: nie still schlechter erkennen. */
 export function pruefeGeladen(): void {
@@ -160,10 +163,11 @@ export const W = {
   /**
    * Medizinisch-biologische Fachwörter aus Wikidata (CC0) und Wiktionary (CC BY-SA 4.0) mit Beugungsformen (seit 1.6.0):
    * Eiweiße, Gene, Zellen, Gewebe, Anatomie, Marker, Färbungen, Erreger. Ohne Vor-, Familien- und Ortsnamen. NUR für die
-   * Verdachtsstellen (wie fachwoerter, ohne Namenszusammenhang); die Erkennung nutzt die Liste nicht. Nachgeladen.
+   * Verdachtsstellen (wie fachwoerter, ohne Namenszusammenhang); die Erkennung nutzt die Liste nicht. Seit 1.6.2 nur
+   * mit ladeFachlexikon() nachgeladen, nicht mehr mit ladeWoerterbuecher(); vorher leer (ohne Fehler).
    */
   get fachlexikon(): Set<string> {
-    return geladen(nachgeladen.fachlexikon);
+    return fachlexikon;
   },
   diagnosen: menge(DIAGNOSE_BEGRIFFE),
 };
@@ -185,9 +189,7 @@ export function ladeWoerterbuecher(): Promise<void> {
     import('../woerterbuecher/englisch.ts'),
     import('../woerterbuecher/namensbremse.ts'),
     import('../woerterbuecher/berufe-wikidata.ts'),
-    import('../woerterbuecher/fachwoerter-wikidata.ts'),
-    import('../woerterbuecher/fachwoerter-wiktionary.ts'),
-  ]).then(([h, b1, b2, ema, t1, t2, am, en, nb, bw, fwd, fwt]) => {
+  ]).then(([h, b1, b2, ema, t1, t2, am, en, nb, bw]) => {
     for (const w of menge(h.HAEUFIGE_WOERTER)) nachgeladen.haeufig.add(w);
     for (const f of [b1, b2, ema, t1, t2]) vorderdekodiert(f.FACHWOERTER_KODIERT, nachgeladen.fachwoerter);
     vorderdekodiert(am.ARZNEIMITTEL_KODIERT, nachgeladen.arzneimittel);
@@ -195,8 +197,6 @@ export function ladeWoerterbuecher(): Promise<void> {
     vorderdekodiert(en.ENGLISCH_KODIERT, nachgeladen.englisch);
     vorderdekodiert(nb.NAMENSBREMSE_KODIERT, nachgeladen.namensbremse);
     vorderdekodiert(bw.BERUFE_WIKIDATA_KODIERT, nachgeladen.berufeWikidata);
-    vorderdekodiert(fwd.FACHWOERTER_WIKIDATA_KODIERT, nachgeladen.fachlexikon);
-    vorderdekodiert(fwt.FACHWOERTER_WIKTIONARY_KODIERT, nachgeladen.fachlexikon);
     bereit = true;
   }).catch((fehler: unknown) => {
     // Fehlgeschlagenes Laden nicht merken: Der nächste Aufruf versucht es neu
@@ -204,6 +204,30 @@ export function ladeWoerterbuecher(): Promise<void> {
     throw fehler;
   });
   return laden;
+}
+
+/**
+ * Lädt das medizinisch-biologische Fachlexikon aus Wikidata und Wiktionary nach (seit 1.6.2; rund 490 KB ungepackt).
+ * Die Erkennung braucht es nicht, nur Verdachtsstellen über imFachlexikon() und W.fachlexikon. Vorher liefert
+ * imFachlexikon() false, ohne Fehler. Unabhängig von ladeWoerterbuecher(); fehlgeschlagenes Laden wird nicht gemerkt.
+ */
+export function ladeFachlexikon(): Promise<void> {
+  lexikonLaden ??= Promise.all([import('../woerterbuecher/fachwoerter-wikidata.ts'), import('../woerterbuecher/fachwoerter-wiktionary.ts')])
+    .then(([fwd, fwt]) => {
+      vorderdekodiert(fwd.FACHWOERTER_WIKIDATA_KODIERT, fachlexikon);
+      vorderdekodiert(fwt.FACHWOERTER_WIKTIONARY_KODIERT, fachlexikon);
+      lexikonBereit = true;
+    })
+    .catch((fehler: unknown) => {
+      lexikonLaden = null;
+      throw fehler;
+    });
+  return lexikonLaden;
+}
+
+/** Ist das Fachlexikon geladen? (seit 1.6.2) */
+export function fachlexikonGeladen(): boolean {
+  return lexikonBereit;
 }
 
 /** Entpackt eine vorderkodierte Wortliste (erstes Zeichen = Länge des gemeinsamen Präfixes, 0–9a–z). */
@@ -485,6 +509,7 @@ const FACH_BEUGUNG = ['', 's', 'es', 'n', 'en', 'e', 'er', 'ern'];
 /**
  * Medizinisch-biologisches Fachwort aus Wikidata oder Wiktionary, auch gebeugt ("Zytokeratine", "Granulozyten"; seit
  * 1.6.0)? Nur als ganzes Wort. Vor- und Familiennamen stehen nicht in der Liste. NUR für die Verdachtsstellen.
+ * Vorher ladeFachlexikon() abwarten (seit 1.6.2); ohne geladenes Lexikon immer false.
  */
 export function imFachlexikon(w: string): boolean {
   const n = normalRoh(w);

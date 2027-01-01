@@ -107,7 +107,7 @@ einige dieser Wörter Familiennamen, die dann nicht mehr gemeldet wurden.
 
 Zwei nachgeladene Listen in einer eigenen Menge `W.fachlexikon`, **nur für die Verdachtsstellen**: Die Erkennung (Stufe 1)
 liest sie nicht, `W.fachwoerter` bleibt unverändert. Abfrage mit `imFachlexikon(wort)` aus `/bausteine` (ganzes Wort, auch mit
-Endung -s/-es/-n/-en/-e/-er/-ern; **nicht als Baustein zusammengesetzter Wörter** – sonst ergeben kurze Einträge Familiennamen).
+Endung -s/-es/-n/-en/-e/-er/-ern; **nicht als Baustein zusammengesetzter Wörter** – sonst ergeben kurze Einträge Familiennamen). Seit 1.6.2 lädt sie `ladeFachlexikon()`, nicht mehr `ladeWoerterbuecher()`.
 
 - **`fachwoerter-wikidata.ts`** (CC0, `npm run fachwoerter-wikidata:erzeugen`, 53.590 Wörter, 422 kB, gzip 186 kB):
   Bezeichnungen der Datenobjekte, die Instanz oder Unterklasse sind von Protein, Enzym, Hormon, Antikörper, Antigen, Zytokin,
