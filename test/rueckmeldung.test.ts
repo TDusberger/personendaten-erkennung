@@ -425,3 +425,22 @@ test('Zur Kenntnis 1.5.4: „sr:users“ ist keine Schwester; Gegenproben aus de
   assert.ok(mitStufe('Kasse: AOK Bayern').includes('KRANKENKASSE:AOK Bayern:sicher'));
   assert.ok(mitStufe('Arbeitgeber: Spedition Ostermann GmbH').includes('ARBEITGEBER:Spedition Ostermann GmbH:sicher'));
 });
+
+// ---------------------------------------------------------------- 1.6.1 (Auftrag 35, Teil A): Nr. 33 und 34
+
+test('33: Passwort ohne Wert, Platzhalter, Zahl mit gezähltem Hauptwort ergeben keinen Fund', () => {
+  for (const s of ['Passwort erforderlich!', 'Passwort vergessen?', 'Beruf: derzeit ohne', 'Name: N. N.', 'Fax: 2 Blatt', 'Kasse: 3 Kunden', 'Station 7 Haltestellen entfernt', 'Probe 20250 Milliliter']) nichts(s);
+  // Gegenproben aus dem Auftrag: Etikett nach der Zahl, Rufnummer
+  assert.ok(mitStufe('Station 7 Zimmer 3').includes('STATION:7:sicher'));
+  assert.ok(mitStufe('Station 7 Zimmer 3').includes('ZIMMER:3:sicher'));
+  assert.ok(mitStufe('Fax 0621 383-4419').includes('TELEFON:0621 383-4419:sicher'));
+  assert.ok(mitStufe('Probe 2025-118 Labor Nord').includes('AUFTRAGSNUMMER:2025-118:sicher'));
+});
+
+test('34: ein großgeschriebenes Wort nach „Passwort ist/lautet“ ist ein Passwort, unsicher', () => {
+  assert.deepEqual(mitStufe('Das Passwort ist Nordlicht'), ['PASSWORT:Nordlicht:unsicher']);
+  assert.deepEqual(mitStufe('Das Passwort lautet Nordlicht'), ['PASSWORT:Nordlicht:unsicher']);
+  // bisherige Fälle unverändert
+  assert.ok(mitStufe('Passwort: Sonnenblume').includes('PASSWORT:Sonnenblume:sicher'));
+  assert.ok(mitStufe('Passwort lautet Katze77').includes('PASSWORT:Katze77:sicher'));
+});

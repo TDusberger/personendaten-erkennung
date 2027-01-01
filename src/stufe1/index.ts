@@ -5,7 +5,7 @@ import { findeAngaben } from './angaben.ts';
 import { findeBerufe } from './beruf.ts';
 import { findeDaten } from './daten.ts';
 import { findeMuster, type WerteGedaechtnis } from './muster.ts';
-import { findeNamen, typAllgemeinSpalte, type NamenGedaechtnis } from './namen.ts';
+import { findeNamen, istRollenwort, typAllgemeinSpalte, type NamenGedaechtnis } from './namen.ts';
 import { sicherer, stufeVon } from './sicherheit.ts';
 import { findeOrte } from './orte.ts';
 import { zusammenziehen } from './sperrung.ts';
@@ -16,7 +16,9 @@ import { Belegt, Bereiche, Raster } from './bereiche.ts';
 import {
   MENGE_DANACH,
   W,
+  bekanntesSachwort,
   bisFeldgrenze,
+  hatSachEndung,
   esc,
   pruefeGeladen,
   woerterbuecherGeladen,
@@ -190,6 +192,65 @@ export function erkenneMitGedaechtnis(text: string, opt: Stufe1Optionen, gedaech
   };
 }
 
+/** Großgeschriebenes Wort direkt nach einer Zahl, nicht am Satzende abgekürzt */
+const WORT_NACH_ZAHL = /^[ \t]+(\p{Lu}[\p{Ll}\p{M}]+(?:-\p{L}+)*)(?![\p{L}\p{N}.])/u;
+const LAGEWORT = /^(?:nord|nordens?|süd|südens?|ost|ostens?|west|westens?|mitte|links|rechts|oben|unten|vorne|hinten|alt|neu)$/iu;
+
+/**
+ * Gezähltes Hauptwort nach einer kurzen Zahl (seit 1.6.1): "7 Haltestellen", "3 Kunden", "2 Blatt". Dann zählt die Zahl
+ * etwas und ist keine Kennung. Gezählt wird ein bekanntes Hauptwort in der Mehrzahl (Endung -n, -en, -s) oder ein Maßwort,
+ * das nach Zahlen in der Einzahl steht (Blatt, Bogen, Paar, Satz, Dutzend). Nicht, wenn das Wort ein Etikett, eine Rolle
+ * oder Anrede, ein Einrichtungs- oder Fachgebietswort, ein Ort, ein Name oder eine Lageangabe ist ("Station 7 Zimmer 3",
+ * "Zimmer 4 Herr …", "Station 4 Kardiologie", "Station 3 Nord"), und nicht, wenn danach eine weitere Kennung folgt
+ * ("Haus 3", "Ebene B"). Lange Zahlen (ab 5 Ziffern) sind vor einem Sachwort eher Kennungen ("Einsendung 20251231
+ * Blutbild"); für sie gelten nur Einheiten. Gibt die Länge von Leerraum und Wort zurück.
+ */
+const MASSWORT = /^(?:blatt|bogen|paar|satz|dutzend)$/u;
+function hauptwortNachZahl(rest: string, zahl: string): number {
+  if (zahl.length > 4) return 0;
+  const m = WORT_NACH_ZAHL.exec(rest);
+  if (!m) return 0;
+  const w = m[1];
+  const n = normal(w);
+  if (!MASSWORT.test(n) && (zahl === '1' || !/(?:n|s)$/u.test(n))) return 0;
+  if (istRollenwort(w) || LAGEWORT.test(w) || W.einrichtung.has(n) || W.fach.has(n) || W.gemeinden.has(n) || W.orte.has(n) || W.vornamen.has(n) || W.nachnamen.has(n)) return 0;
+  if (/^[ \t]+(?:\d|\p{Lu}(?![\p{L}]))/u.test(rest.slice(m[0].length))) return 0;
+  return bekanntesSachwort(w) || hatSachEndung(w) ? m[0].length : 0;
+}
+
+/**
+ * Zahl und Hauptwort nach einem Nummern- oder Ortsetikett sind eine Menge, keine Kennung (seit 1.6.1, für alle
+ * Etiketten gemeinsam): "Station 7 Haltestellen entfernt", "Probe 20250 Milliliter", "Fax: 2 Blatt", "Kasse: 3 Kunden".
+ * Die Zahl allein, ein Etikettwert aus Zahl und Hauptwort und ein Ort, der auf das Hauptwort fällt, entfallen.
+ * Postleitzahlen haben kein Etikett und bleiben ("10117 Altstadt").
+ */
+function ohneZahlMitHauptwort(text: string, kandidaten: Kandidat[]): Kandidat[] {
+  const mengen: [number, number][] = [];
+  const bleibt = kandidaten.filter((k) => {
+    const roh = text.slice(k.start, k.ende);
+    // Einheit (wie bis 1.6.0, auch nach Postleitzahlen)
+    if (NUMMERN_TYPEN.has(k.typ) && /^\d+$/.test(roh)) {
+      const einheit = MENGE_DANACH.exec(text.slice(k.ende, k.ende + 40));
+      if (einheit) {
+        mengen.push([k.start, k.ende + einheit[0].length]);
+        return false;
+      }
+    }
+    // gezähltes Hauptwort: nur nach einem Etikett, also nicht nach Postleitzahlen
+    if (k.typ === 'PLZ' || !(NUMMERN_TYPEN.has(k.typ) || k.typ === 'KRANKENKASSE' || k.regel.startsWith('tabelle-wert'))) return true;
+    const zahl = /^\d+(?=$|[ \t])/.exec(roh);
+    if (!zahl || (roh.length > zahl[0].length && !k.regel.startsWith('tabelle-wert') && k.typ !== 'KRANKENKASSE' && k.typ !== 'TELEFON')) return true;
+    const ende = k.start + zahl[0].length;
+    const l = hauptwortNachZahl(text.slice(ende, ende + 60), zahl[0]);
+    if (!l) return true;
+    mengen.push([k.start, ende + l]);
+    return false;
+  });
+  if (!mengen.length) return bleibt;
+  const auf = (k: Kandidat) => mengen.some(([s, e]) => k.start < e && k.ende > s);
+  return bleibt.filter((k) => !((k.typ === 'ORT' || k.typ === 'PLZ' || k.regel.startsWith('ort-nach-plz')) && auf(k)));
+}
+
 function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): Stufe1Ergebnis {
   const allgemein = opt.kontext === 'allgemein';
   const klein = istKleinschreibText(text);
@@ -212,10 +273,11 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
     // Abrechnungsziffern sind weder Jahr ("2006") noch Rufnummer oder Kennnummer ("11302X")
     .filter((k) => ETIKETTIERT.test(k.regel) || !zifferB.ueberlappt(k))
     // Kontext "allgemein": Station nur mit Etikett ("auf der 3a" ist dort keine Station)
-    .filter((k) => !(allgemein && k.regel === 'station-auf'))
-    // Zahl mit Einheit, Zählwort oder Frist danach ist eine Menge, keine Nummer – für alle Nummernarten (seit 1.5.4:
-    // "Zimmer 20 Quadratmeter", "Station 5 Minuten entfernt", "Konto 12000 Euro überzogen", "Probe 20250 Gramm")
-    .filter((k) => !(NUMMERN_TYPEN.has(k.typ) && /^\d+$/.test(text.slice(k.start, k.ende)) && MENGE_DANACH.test(text.slice(k.ende, k.ende + 40))));
+    .filter((k) => !(allgemein && k.regel === 'station-auf'));
+  // Zahl mit Einheit, Zählwort oder Frist danach ist eine Menge, keine Nummer – für alle Nummernarten (seit 1.5.4:
+  // "Zimmer 20 Quadratmeter", "Station 5 Minuten entfernt", "Konto 12000 Euro überzogen", "Probe 20250 Gramm"); seit 1.6.1
+  // auch mit gezähltem Hauptwort, und ein Ort auf dem Wort danach entfällt mit
+  kandidaten = ohneZahlMitHauptwort(text, kandidaten);
   const schutz = [...findeSchutz(text), ...ziffern];
   const eigene = bereicheVon(text, opt.eigeneEinrichtungen ?? []);
   const schutzB = new Bereiche(schutz), eigeneB = new Bereiche(eigene);
@@ -246,6 +308,15 @@ function erkenne(text: string, opt: Stufe1Optionen, gedaechtnis?: Gedaechtnis): 
   const raster = new Raster(angenommen);
   for (const f of findeTabellenfelder(text)) {
     const drin = (x: Kandidat) => x.start >= f.start && x.ende <= f.ende;
+    // Wert aus Zahl und gewöhnlichem Hauptwort ("Fax: 2 Blatt", "Kasse: 3 Kunden") ist keiner (seit 1.6.1); Personen,
+    // Datum, Alter und Adressen haben eigene Regeln
+    if (!PERSONEN.has(f.typ) && !['DATUM', 'GEBURTSDATUM', 'ALTER', 'ADRESSE', 'PLZ'].includes(f.typ)) {
+      const z = /^[\s:]*(\d+)(?=[ \t])/.exec(text.slice(f.start, f.ende));
+      if (z && hauptwortNachZahl(text.slice(f.start + z[0].length, f.ende), z[1])) {
+        for (const a of raster.ueberlappend(f).filter(drin)) if (a.typ === f.typ || NUMMERN_TYPEN.has(a.typ)) raster.entferne(a);
+        continue;
+      }
+    }
     // In einem Sachwert (Kasse, Einrichtung …) ist ein nur verfolgter Name kein eigener Fund – der Wert bleibt ganz
     if (!PERSONEN.has(f.typ)) {
       for (const a of raster.ueberlappend(f).filter((x) => drin(x) && PERSONEN.has(x.typ) && schwach(x))) raster.entferne(a);

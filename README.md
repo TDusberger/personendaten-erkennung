@@ -48,7 +48,7 @@ in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
 |---|---|---|
 | `sicher` | Prüfziffer stimmt, Feld mit Etikett („Name:“, „Pat.-Nr.“) oder Spaltenkopf, E-Mail, Telefon im Muster | `name-kontext:etikett`, `name-tabelle`, `name-kuerzel`, `datum-numerisch`, `datum-iso`, `datum-monatsname`, `geburtsdatum-kontext`, `alter-90`, `iban-pruefsumme`, `kvnr-pruefsumme`, `rvnr-pruefsumme`, `steuer-id-pruefsumme`, `kreditkarte-luhn`, `kvnr-label`, `svnr-label`, `fallnummer-kontext`, `patientennummer-kontext`, `auftragsnummer-kontext`, `vorgangsnummer-kontext`, `personalnummer-kontext`, `arztnummer-kontext`, `ausweis-kontext`, `ik-kontext`, `kontonummer-kontext`, `bankleitzahl-kontext`, `aktenzeichen-etikett`, `nummer-verfolgt`, `email`, `telefon-kontext`, `telefon-national`, `telefon-international`, `benutzer-kontext`, `passwort-kontext`, `schluessel-kontext`, `rechner-kontext`, `profil-adresse`, `ipv4`, `ipv6`, `plz-kontext`, `krankenkasse-woerterbuch`, `station`, `zimmer`, `merkmal-formular`, `arbeitgeber-etikett`, `einrichtung-etikett`, `tabelle-wert` |
 | `wahrscheinlich` | Wortliste und Zusammenhang: Vorname + Nachname, Anrede + Name, PLZ + Ort, Straße + Hausnummer; Prüfziffer falsch, aber Etikett | `name-kontext`, `name-woerterbuch`, `name-zwei-zeilen`, `name-gruss`, `name-initiale`, `name-initialen`, `name-handzeichen`, `name-dienstkuerzel`, `name-kuerzel-klammer`, `datum-monat-jahr`, `datum-ungefaehr`, `datum-monat-jahr-numerisch`, `datum-teil`, `datum-jahreszeit`, `datum-ablauf`, `datum-jahr-kontext`, `datum-jahr-ereignis`, `datum-jahr-vor-ereignis`, `datum-jahr-zeittafel`, `geburtsjahr`, `iban-kontext`, `kvnr-kontext`, `rvnr-kontext`, `steuer-id-kontext`, `ausweis-format`, `aktenzeichen-gericht`, `aktenzeichen-register`, `kfz-kennzeichen`, `nummer-nach-name`, `email-verschleiert`, `schluessel-format`, `rechner-format`, `profil-kennung`, `plz`, `ort-nach-plz`, `adresse-strasse`, `adresse-zweiwortig`, `adresse-praeposition`, `adresse-artikel`, `adresse-quadrat`, `adresse-postfach`, `ort-woerterbuch`, `ort-gemeinde`, `ort-datumszeile`, `ort-absenderzeile`, `ort-zusatz`, `ort-ortsteil`, `ort-verfolgt`, `krankenkasse-kontext`, `einrichtung`, `einrichtung-bildung`, `einrichtung-haus`, `einrichtung-fach-ort`, `einrichtung-verein`, `unternehmen-rechtsform`, `arbeitgeber-kontext`, `arbeitgeber-nach-beruf`, `beruf-kontext`, `einrichtung-etikett:teilweise`, `tabelle-wert:teilweise` |
-| `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `name-gruss:rolle`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet`, `einrichtung-etikett:unbestaetigt`, `tabelle-wert:unbestaetigt`, `name-kontext:unbestaetigt`, `name-tabelle:unbestaetigt` |
+| `unsicher` | Zusammenhang ohne Wortliste (unbekanntes Wort nach Rolle oder Vornamen), Vorname allein, mehrdeutige Gemeinden, allgemeine Nummern, Spalte nur vermutet | `name-kontext:unbekannt`, `name-tabelle:vermutet`, `name-kuerzel:vermutet`, `name-woerterbuch:unbekannt`, `name-woerterbuch:vorname`, `name-gruss:rolle`, `nummer-etikett`, `kennnummer-format`, `ort-gemeinde:mehrdeutig`, `ort-endung`, `station-auf`, `tabelle-wert:vermutet`, `einrichtung-etikett:unbestaetigt`, `tabelle-wert:unbestaetigt`, `name-kontext:unbestaetigt`, `name-tabelle:unbestaetigt`, `passwort-kontext:unbestaetigt` |
 | wie die Person | Verfolgte Namen haben die Stufe der sichersten Erwähnung derselben Person | `name-verfolgt` |
 
 - Unterfälle (`regel:unterfall`) ändern nur die Stufe, nicht das Feld `regel`: `name-kontext:etikett` (nach „Name:“,
@@ -61,7 +61,8 @@ in `src/stufe1/sicherheit.ts` (`SICHERHEIT_JE_REGEL`, auch exportiert).
   `tabelle-wert:unbestaetigt` (seit 1.5.4: ein einzelnes gewöhnliches Wort, „Einrichtung: Sonnenhang“);
   `name-kontext:unbestaetigt` und `name-tabelle:unbestaetigt` (seit 1.5.4: nach einem Namensetikett oder in einer
   Namensspalte ein großgeschriebenes gewöhnliches Wort, das in keiner Namensliste steht, „Name: Brecht“). Die Begründung
-  lautet bei diesen Unterfällen „… Name nicht bestätigt“.
+  lautet bei diesen Unterfällen „… Name nicht bestätigt“. `passwort-kontext:unbestaetigt` (seit 1.6.1): ein
+  großgeschriebenes Wort nach „Passwort ist/lautet“ („Das Passwort ist Nordlicht“).
 - **Grundsatz seit 1.5.2, seit 1.5.4 für alle Etiketten:** `sicher` nur mit Etikett **und** einem Wert, der zum Etikett
   passt. Passt der Wert nicht (ein Satz, ein Platzhalter wie „unbekannt“ oder „siehe Vertrag“, eine Menge mit Einheit
   oder Frist wie „3 Seiten“, „8 bis 12 Uhr“, „bis Jahresende“), gibt es keinen Fund; ein einzelnes gewöhnliches Wort nach
@@ -104,6 +105,22 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.6.1** (Rückmeldung Nr. 33 und 34: allgemeine Regeln gegen unpassende Werte nach Etiketten; Gleichheitsbeweis gegen
+1.6.0: Korpus, gelesene Texte aller Einlesewege und Lasttexte ohne geänderte Stelle)
+
+- **Zahl mit gezähltem Hauptwort** (Nr. 33), für alle Nummern- und Ortsetiketten gemeinsam: Folgt einer kurzen Zahl (bis
+  4 Ziffern) ein bekanntes Hauptwort in der Mehrzahl oder ein Maßwort (Blatt, Bogen, Paar, Satz, Dutzend), ist die Zahl
+  keine Kennung, und auf dem Wort liegt kein Ort: „Station 7 Haltestellen entfernt“, „Fax: 2 Blatt“, „Kasse: 3 Kunden“.
+  Nicht bei Etiketten, Rollen und Anreden, Einrichtungs- und Fachgebietswörtern, Orten, Namen, Lageangaben und wenn
+  danach eine weitere Kennung folgt („Station 7 Zimmer 3“, „Zimmer 214 Herr …“, „Station 4 Kardiologie“, „Haus 3“).
+  Lange Nummern (ab 5 Ziffern) vor einem Sachwort bleiben Kennungen („Einsendung 20251231 Blutbild“). Einheiten mit
+  Vorsilbe zählen wie die Einheit („Probe 20250 Milliliter“, „Probe 250 Mikroliter“).
+- **Passwort** (Nr. 33, 34): Satzzeichen am Ende zählen nicht als Sonderzeichen („Passwort erforderlich!“, „Passwort
+  vergessen?“ ergeben nichts). Neu: nach „ist“, „lautet“, „war“ ein einzelnes großgeschriebenes Wort, das den Satz nicht
+  fortsetzt, als `passwort-kontext:unbestaetigt` (unsicher): „Das Passwort ist Nordlicht“.
+- **Platzhalter** nach allen Etiketten: „N. N.“, „NN“, „derzeit ohne/keine/nicht“ (dazu wie bisher „ohne“, „keine
+  Angabe“, „k. A.“); „Patient: N. N.“ ist auch keine Initialen-Angabe mehr.
 
 **1.6.0** (Fachwörter aus Pathologie und Labor für die Verdachtsstellen; Gleichheitsbeweis gegen 1.5.4: Korpus, gelesene
 Texte aller Einlesewege und Lasttexte ohne geänderte Stelle – die Erkennung liest die neuen Listen nicht)

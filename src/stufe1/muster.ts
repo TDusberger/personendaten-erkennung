@@ -229,8 +229,14 @@ function zugangsdaten(text: string, aus: Ausgabe) {
     let wert = m[3].replace(/[.,;)]+$/, '');
     const mitZeichen = /[:=]/.test(m[2].replace(/\([^)]*\)/, ''));
     // Ohne Doppelpunkt oder "=" nur mit Ziffer oder Sonderzeichen: "Passwort ändern", "Passwort lässt sich …" (seit 1.5.4
-    // auch mit Umlaut; vorher zählte "ä" als Sonderzeichen)
-    if (!mitZeichen && !/[^\p{L}]/u.test(wert)) continue;
+    // auch mit Umlaut; vorher zählte "ä" als Sonderzeichen). Satzzeichen am Ende zählen nicht ("Passwort erforderlich!",
+    // "Passwort vergessen?", seit 1.6.1)
+    const zeichen = /[^\p{L}]/u.test(wert.replace(/[!?.…]+$/u, ''));
+    // Nach "ist"/"lautet" ein einzelnes großgeschriebenes Wort, das den Satz nicht fortsetzt ("Das Passwort ist Nordlicht",
+    // seit 1.6.1): unsicher – es kann auch ein gewöhnliches Wort sein
+    const nachVerb = !mitZeichen && /(?:^|[\s>])(?:ist|lautet|lautete|war)[\s>]+$/iu.test(m[2]);
+    const einWort = nachVerb && !zeichen && /^\p{Lu}\p{Ll}/u.test(wert) && !/^[ \t]+\p{L}/u.test(text.slice(m.index + m[0].length - m[3].length + wert.length));
+    if (!mitZeichen && !zeichen && !einWort) continue;
     // Ohne Zeichen muss ein Leerraum folgen: "kennwort.txt" ist ein Dateiname (seit 1.5.4)
     if (!mitZeichen && !/\s/.test(m[2])) continue;
     // Auch nach Doppelpunkt kein Passwort: ein Wort, das ein Satz fortsetzt ("Passwort: mindestens acht Zeichen", seit 1.5.4)
@@ -238,7 +244,9 @@ function zugangsdaten(text: string, aus: Ausgabe) {
     if (W.funktion.has(normal(wert)) || W.allgemein.has(normal(wert))) continue;
     if (wert.length < 4) continue;
     const start = m.index + m[1].length + m[2].length;
-    aus.push(k('PASSWORT', start, start + wert.length, 'passwort-kontext', `Wert nach „${m[1]}“`, 100));
+    if (einWort) wert = wert.replace(/[!?.…]+$/u, '');
+    const fund = k('PASSWORT', start, start + wert.length, 'passwort-kontext', `Wert nach „${m[1]}“`, 100);
+    aus.push(einWort ? { ...fund, stufe: 'passwort-kontext:unbestaetigt', begruendung: `Ein Wort nach „${m[1]} ${m[2].trim()}“ – vielleicht ein Passwort` } : fund);
   }
   // Benutzernamen
   const user = /(?<![\p{L}])(benutzername|benutzerkennung|benutzer|username|user|login|kennung|account|anmeldename)((?:[ \t]*\([^()\n]{1,60}\))?(?:\s*[:=]\s*|\s+))(?!\()([\w.@-]{3,40})/giu;

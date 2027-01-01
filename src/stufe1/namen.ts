@@ -869,6 +869,8 @@ function ueberPatientenInitialen(text: string): Erwaehnung[] {
     const ini = m[2].trimEnd();
     const start = m.index + m[0].length - m[2].length;
     const patient = /^(?:Pat|Fall|Kasuistik|Proband)/.test(m[1]);
+    // "N. N." nach einem Etikett ist der Platzhalter für einen unbekannten Namen ("Patient: N. N.", seit 1.6.1)
+    if (/^N\.[ \t]?N\.$/.test(ini) && /:/.test(m[0].slice(0, m[0].length - m[2].length))) continue;
     aus.push({
       start, ende: start + ini.length, vornamen: [], nachname: ini, ausloeser: A('PATIENT', 3, { allgemein: /^Pat/.test(m[1]) ? 'PATIENT' : 'PERSON' }),
       regel: 'name-initialen', grund: patient ? `Initialen nach „${m[1]}“` : 'Initialen nach Anrede', prio: 62,

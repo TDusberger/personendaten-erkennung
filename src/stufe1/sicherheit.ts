@@ -98,6 +98,7 @@ export const SICHERHEIT_JE_REGEL: Readonly<Record<string, Sicherheit | 'wie-pers
   // Zugangsdaten und Technik
   'benutzer-kontext': 'sicher',
   'passwort-kontext': 'sicher',
+  'passwort-kontext:unbestaetigt': 'unsicher', // ein großgeschriebenes Wort nach "Passwort ist/lautet" ("Nordlicht", seit 1.6.1)
   'schluessel-kontext': 'sicher',
   'rechner-kontext': 'sicher',
   'profil-adresse': 'sicher',
