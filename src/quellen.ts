@@ -127,6 +127,34 @@ export const QUELLEN: Quelle[] = [
     dateien: ['fachwoerter-openthesaurus-1.ts', 'fachwoerter-openthesaurus-2.ts'],
   },
   {
+    was: 'Medizinisch-biologische Fachwörter: Eiweiße, Gene, Zellen, Gewebe, Anatomie, Marker, Färbungen, Erreger',
+    quelle: 'Wikidata, deutsche und englische Bezeichnungen und Aliasse ausgewählter Klassen und die Titel ihrer deutschen Wikipedia-Artikel; wissenschaftliche Namen von Erreger-Taxa mit deutscher Bezeichnung',
+    stand: 'Abruf 31.12.2026',
+    lizenz: 'Creative Commons Zero 1.0 (CC0, gemeinfrei)',
+    url: 'https://creativecommons.org/publicdomain/zero/1.0/deed.de',
+    bearbeitet:
+      'nur Einzel- und Bindestrichwörter in lateinischer Schrift ab 4 Buchstaben (englische Bezeichnungen, Wikipedia-Titel und Gene ab 6), ohne Abkürzungen und Gensymbole; ohne Wörter, die auch Vor- oder Familienname oder Ort sind, ohne häufige und schon anderswo geführte Wörter; dient allein dazu, Fachwörter nicht als möglichen Namen zu melden; Erzeugung mit scripts/erzeuge-fachwoerter-wikidata.ts',
+    dateien: ['fachwoerter-wikidata.ts'],
+  },
+  {
+    was: 'Medizinisch-biologische Fachwörter mit Beugungsformen',
+    quelle: 'Wiktionary, das freie Wörterbuch (de.wiktionary.org), Wiktionary-Autorinnen und -Autoren; öffentlicher Datenbank-Dump',
+    stand: 'Dump vom 01.12.2026',
+    lizenz: 'Creative Commons Namensnennung – Weitergabe unter gleichen Bedingungen 4.0 (CC BY-SA 4.0) – wie die Quelle',
+    url: 'https://creativecommons.org/licenses/by-sa/4.0/deed.de',
+    bearbeitet:
+      'nur Stichwörter mit Fachgebietsangabe Medizin, Anatomie, Biologie, Biochemie, Pharmakologie, Mikrobiologie, Pathologie und verwandten Angaben und ihre Beugungsformen; Einzelwörter ab 4 Buchstaben, ohne Vor-, Familien- und Ortsnamen und ohne Wörter anderer Listen; eigene Datei, Erzeugung mit scripts/erzeuge-fachwoerter-wiktionary.ts im Paket personendaten-erkennung',
+    dateien: ['fachwoerter-wiktionary.ts'],
+  },
+  {
+    was: 'Kürzel von Markern aus Pathologie und Labor',
+    quelle: 'Eigene Zusammenstellung aus allgemeinem Fachwissen (keine Datenbank oder geschützte Liste übernommen)',
+    stand: 'Dezember 2026',
+    lizenz: 'Teil des Projekts, keine fremde Lizenz',
+    bearbeitet: 'nur für die Verdachtsstellen: diese Kürzel gelten nicht als Kennnummer, Handzeichen oder Stationskürzel',
+    dateien: ['marker-kuerzel.ts'],
+  },
+  {
     was: 'Medizinische Eponyme, Hersteller- und Produktnamen',
     quelle: 'Eigene Zusammenstellung aus allgemeinem Fachwissen (keine Datenbank oder geschützte Liste übernommen)',
     stand: 'Dezember 2026',

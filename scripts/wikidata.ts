@@ -7,19 +7,28 @@ const PRAEFIXE = `PREFIX wdt: <http://www.wikidata.org/prop/direct/>
 PREFIX wd: <http://www.wikidata.org/entity/>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+PREFIX schema: <http://schema.org/>
 `;
 
-/** Führt eine Abfrage mit der Spalte ?l aus und speichert das Ergebnis. Der Dienst erlaubt 30 s Rechenzeit je Minute, bei Ablehnung wird gewartet. */
+const DIENSTE = ['https://qlever.dev/api/wikidata', 'https://query.wikidata.org/sparql'];
+
+/** Führt eine Abfrage mit der Spalte ?l aus und speichert das Ergebnis. QLever (Universität Freiburg) begrenzt die
+ *  Rechenzeit je Stunde; lehnt es ab, wird der Abfragedienst von Wikidata versucht (gleiches Format, 60 s je Abfrage),
+ *  sonst gewartet. */
 export async function frage(datei: string, abfrage: string): Promise<void> {
   for (let versuch = 1; versuch <= 8; versuch++) {
-    const r = await fetch('https://qlever.dev/api/wikidata', { method: 'POST', headers: { Accept: 'text/tab-separated-values', 'User-Agent': 'wortlisten-skript/1.0' }, body: new URLSearchParams({ query: PRAEFIXE + abfrage }) });
-    const text = await r.text();
-    if (r.ok && text.startsWith('?l\n') && !text.includes('"exception"')) {
-      writeFileSync(`${datei}.teil`, text);
-      renameSync(`${datei}.teil`, datei);
-      return;
+    const status: number[] = [];
+    for (const dienst of DIENSTE) {
+      const r = await fetch(dienst, { method: 'POST', headers: { Accept: 'text/tab-separated-values', 'User-Agent': 'wortlisten-skript/1.0' }, body: new URLSearchParams({ query: PRAEFIXE + abfrage }), signal: AbortSignal.timeout(180_000) }).catch(() => null);
+      const text = r ? await r.text().catch(() => '') : '';
+      status.push(r?.status ?? 0);
+      if (r?.ok && text.startsWith('?l\n') && !text.includes('"exception"') && !text.includes('TimeoutException')) {
+        writeFileSync(`${datei}.teil`, text);
+        renameSync(`${datei}.teil`, datei);
+        return;
+      }
     }
-    console.log(`  ${datei.split(/[\\/]/).pop()}: HTTP ${r.status}, neuer Versuch in 25 s`);
+    console.log(`  ${datei.split(/[\\/]/).pop()}: HTTP ${status.join('/')}, neuer Versuch in 25 s`);
     await new Promise((f) => setTimeout(f, 25_000));
   }
   throw new Error(`Nicht geladen: ${datei}`);

@@ -103,6 +103,38 @@ einige dieser Wörter Familiennamen, die dann nicht mehr gemeldet wurden.
   Liste steht. Ein Arzneiname, der zugleich ein Name ist, schützt also nicht.
 - **Neu erzeugen**, wenn sich eine Namensliste oder eine andere Fachwortliste ändert.
 
+## Fachlexikon: Eiweiße, Gene, Zellen, Erreger (seit 1.6.0)
+
+Zwei nachgeladene Listen in einer eigenen Menge `W.fachlexikon`, **nur für die Verdachtsstellen**: Die Erkennung (Stufe 1)
+liest sie nicht, `W.fachwoerter` bleibt unverändert. Abfrage mit `imFachlexikon(wort)` aus `/bausteine` (ganzes Wort, auch mit
+Endung -s/-es/-n/-en/-e/-er/-ern; **nicht als Baustein zusammengesetzter Wörter** – sonst ergeben kurze Einträge Familiennamen).
+
+- **`fachwoerter-wikidata.ts`** (CC0, `npm run fachwoerter-wikidata:erzeugen`, 53.590 Wörter, 422 kB, gzip 186 kB):
+  Bezeichnungen der Datenobjekte, die Instanz oder Unterklasse sind von Protein, Enzym, Hormon, Antikörper, Antigen, Zytokin,
+  Gen, Zelltyp, Zelle, Gewebe, anatomischer Struktur, Organ, Proteinfamilie, Biomarker, Färbung, Färbetechnik, Farbstoff,
+  Krankheitserreger; dazu Taxa mit deutscher Bezeichnung unterhalb von Bakterien, Pilzen, den vier Virus-Reichen, Faden- und
+  Plattwürmern, Kinetoplastea, Diplomonadida, Trichomonadida, Plasmodium, Toxoplasma und Milben (deutsche Bezeichnung,
+  Aliasse, wissenschaftlicher Name). Deutsche Bezeichnungen und Aliasse; **englische** Bezeichnungen und Aliasse und die Titel
+  deutscher Wikipedia-Artikel, weil viele Marker in Wikidata keine deutsche Bezeichnung haben („Synaptophysin“, „Calretinin“,
+  „brachyury“); „cyt…/cyst…“ zusätzlich als „zyt…/zyst…“.
+- **`fachwoerter-wiktionary.ts`** (**CC BY-SA 4.0**, `npm run fachwoerter-wiktionary:erzeugen`, 9.403 Wörter, 60 kB): deutsche
+  Stichwörter mit Fachgebiet Medizin, Anatomie, Biologie, Biochemie, Pharmakologie, Mikrobiologie, Pathologie und verwandten
+  Angaben (Physiologie, Genetik, Zytologie, Histologie, Immunologie, Virologie, Hämatologie, Onkologie, Labor …) – als `{{K|…}}`,
+  als kursive Angabe am Anfang einer Bedeutung oder belegt mit DocCheck oder Pschyrembel –, mit den Beugungsformen der
+  Substantiv-Tabelle. Seiten mit Wortart Nachname, Vorname, Toponym oder Eigenname entfallen ganz. Braucht `bzip2` im Pfad.
+- **Filter beider Listen** (`scripts/fachfilter.ts`): nur Einzel- und Bindestrichwörter in lateinischer Schrift ohne
+  Großbuchstaben im Wortinneren (keine Gensymbole und Abkürzungen), ab 4 Buchstaben (englische Bezeichnungen, Wikipedia-Titel
+  und Gene ab 6); ohne Vor- und Familiennamen (eigene Listen, Mehrdeutig-Listen, Namensbremse und alle Namensformen aus
+  Wikidata, auch für jeden Teil eines Bindestrichworts), ohne Gemeinden und Orte, ohne häufige, allgemeine, Funktions- und
+  englische Wörter und ohne Wörter, die schon im Fachwörterbuch stehen.
+
+## Marker-Kürzel (seit 1.6.0)
+
+`marker-kuerzel.ts`, eigene Zusammenstellung (CK7, CK5/6, Ki-67, TTF-1, CD20, PAX8, GATA3, HER2, PD-L1, MLH1, BRCA1/2 …),
+im Hauptpaket (3 kB). `istMarkerKuerzel(wort)` aus `/bausteine` vergleicht ohne Groß-/Kleinschreibung, Leerzeichen und
+Bindestriche; ein Kürzel ohne Ziffer oder Trennzeichen zählt erst ab 5 Buchstaben („ALK“, „PAX“, „HER“ nicht – zu leicht
+Initialen oder Namen). Kürzel, die zugleich Namen sind (Giemsa, Grocott, Kongo, Calcitonin …), stehen nicht in der Liste.
+
 ## Englische Allgemeinwörter
 
 - **Bearbeitung:** amerikanische und britische Einzelwörter ab 4 Buchstaben, klein geschrieben, sortiert, vorderkodiert;

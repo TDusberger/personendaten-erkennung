@@ -102,6 +102,30 @@ Angaben mitliefern (in Programmen: `import { QUELLEN } from 'personendaten-erken
 - **Bearbeitet:** nur großgeschriebene Einzelwörter (Substantive), ohne Personen- und Ortsnamen und ohne Wörter der BfArM- und EMA-Listen; eigene Dateien, Erzeugung nachvollziehbar mit scripts/erzeuge-fachwoerter.ts im Paket personendaten-erkennung
 - **Dateien:** `src/woerterbuecher/fachwoerter-openthesaurus-1.ts`, `src/woerterbuecher/fachwoerter-openthesaurus-2.ts`
 
+### Medizinisch-biologische Fachwörter: Eiweiße, Gene, Zellen, Gewebe, Anatomie, Marker, Färbungen, Erreger
+
+- **Quelle:** Wikidata, deutsche und englische Bezeichnungen und Aliasse ausgewählter Klassen und die Titel ihrer deutschen Wikipedia-Artikel; wissenschaftliche Namen von Erreger-Taxa mit deutscher Bezeichnung
+- **Stand:** Abruf 31.12.2026
+- **Lizenz:** [Creative Commons Zero 1.0 (CC0, gemeinfrei)](https://creativecommons.org/publicdomain/zero/1.0/deed.de)
+- **Bearbeitet:** nur Einzel- und Bindestrichwörter in lateinischer Schrift ab 4 Buchstaben (englische Bezeichnungen, Wikipedia-Titel und Gene ab 6), ohne Abkürzungen und Gensymbole; ohne Wörter, die auch Vor- oder Familienname oder Ort sind, ohne häufige und schon anderswo geführte Wörter; dient allein dazu, Fachwörter nicht als möglichen Namen zu melden; Erzeugung mit scripts/erzeuge-fachwoerter-wikidata.ts
+- **Dateien:** `src/woerterbuecher/fachwoerter-wikidata.ts`
+
+### Medizinisch-biologische Fachwörter mit Beugungsformen
+
+- **Quelle:** Wiktionary, das freie Wörterbuch (de.wiktionary.org), Wiktionary-Autorinnen und -Autoren; öffentlicher Datenbank-Dump
+- **Stand:** Dump vom 01.12.2026
+- **Lizenz:** [Creative Commons Namensnennung – Weitergabe unter gleichen Bedingungen 4.0 (CC BY-SA 4.0) – wie die Quelle](https://creativecommons.org/licenses/by-sa/4.0/deed.de)
+- **Bearbeitet:** nur Stichwörter mit Fachgebietsangabe Medizin, Anatomie, Biologie, Biochemie, Pharmakologie, Mikrobiologie, Pathologie und verwandten Angaben und ihre Beugungsformen; Einzelwörter ab 4 Buchstaben, ohne Vor-, Familien- und Ortsnamen und ohne Wörter anderer Listen; eigene Datei, Erzeugung mit scripts/erzeuge-fachwoerter-wiktionary.ts im Paket personendaten-erkennung
+- **Dateien:** `src/woerterbuecher/fachwoerter-wiktionary.ts`
+
+### Kürzel von Markern aus Pathologie und Labor
+
+- **Quelle:** Eigene Zusammenstellung aus allgemeinem Fachwissen (keine Datenbank oder geschützte Liste übernommen)
+- **Stand:** Dezember 2026
+- **Lizenz:** Teil des Projekts, keine fremde Lizenz
+- **Bearbeitet:** nur für die Verdachtsstellen: diese Kürzel gelten nicht als Kennnummer, Handzeichen oder Stationskürzel
+- **Dateien:** `src/woerterbuecher/marker-kuerzel.ts`
+
 ### Medizinische Eponyme, Hersteller- und Produktnamen
 
 - **Quelle:** Eigene Zusammenstellung aus allgemeinem Fachwissen (keine Datenbank oder geschützte Liste übernommen)

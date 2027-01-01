@@ -18,6 +18,7 @@ import { EPONYME_ERWEITERT, PRODUKTE } from '../woerterbuecher/eponyme-produkte.
 import { ORTE } from '../woerterbuecher/orte.ts';
 import { GEMEINDEN, GEMEINDEN_MEHRDEUTIG } from '../woerterbuecher/gemeinden.ts';
 import { VORNAMEN_BERLIN, VORNAMEN_BERLIN_MEHRDEUTIG } from '../woerterbuecher/vornamen-berlin.ts';
+import { MARKER_KUERZEL } from '../woerterbuecher/marker-kuerzel.ts';
 
 /** Zwischenspeicher für normal(): dieselben Wörter werden in einem Text sehr oft verglichen */
 const NORMAL = new Map<string, string>();
@@ -70,6 +71,7 @@ const nachgeladen = {
   englisch: new Set<string>(),
   namensbremse: new Set<string>(),
   berufeWikidata: new Set<string>(),
+  fachlexikon: new Set<string>(),
 };
 let laden: Promise<void> | null = null;
 let bereit = false;
@@ -155,6 +157,14 @@ export const W = {
   get berufeWikidata(): Set<string> {
     return geladen(nachgeladen.berufeWikidata);
   },
+  /**
+   * Medizinisch-biologische Fachwörter aus Wikidata (CC0) und Wiktionary (CC BY-SA 4.0) mit Beugungsformen (seit 1.6.0):
+   * Eiweiße, Gene, Zellen, Gewebe, Anatomie, Marker, Färbungen, Erreger. Ohne Vor-, Familien- und Ortsnamen. NUR für die
+   * Verdachtsstellen (wie fachwoerter, ohne Namenszusammenhang); die Erkennung nutzt die Liste nicht. Nachgeladen.
+   */
+  get fachlexikon(): Set<string> {
+    return geladen(nachgeladen.fachlexikon);
+  },
   diagnosen: menge(DIAGNOSE_BEGRIFFE),
 };
 
@@ -175,7 +185,9 @@ export function ladeWoerterbuecher(): Promise<void> {
     import('../woerterbuecher/englisch.ts'),
     import('../woerterbuecher/namensbremse.ts'),
     import('../woerterbuecher/berufe-wikidata.ts'),
-  ]).then(([h, b1, b2, ema, t1, t2, am, en, nb, bw]) => {
+    import('../woerterbuecher/fachwoerter-wikidata.ts'),
+    import('../woerterbuecher/fachwoerter-wiktionary.ts'),
+  ]).then(([h, b1, b2, ema, t1, t2, am, en, nb, bw, fwd, fwt]) => {
     for (const w of menge(h.HAEUFIGE_WOERTER)) nachgeladen.haeufig.add(w);
     for (const f of [b1, b2, ema, t1, t2]) vorderdekodiert(f.FACHWOERTER_KODIERT, nachgeladen.fachwoerter);
     vorderdekodiert(am.ARZNEIMITTEL_KODIERT, nachgeladen.arzneimittel);
@@ -183,6 +195,8 @@ export function ladeWoerterbuecher(): Promise<void> {
     vorderdekodiert(en.ENGLISCH_KODIERT, nachgeladen.englisch);
     vorderdekodiert(nb.NAMENSBREMSE_KODIERT, nachgeladen.namensbremse);
     vorderdekodiert(bw.BERUFE_WIKIDATA_KODIERT, nachgeladen.berufeWikidata);
+    vorderdekodiert(fwd.FACHWOERTER_WIKIDATA_KODIERT, nachgeladen.fachlexikon);
+    vorderdekodiert(fwt.FACHWOERTER_WIKTIONARY_KODIERT, nachgeladen.fachlexikon);
     bereit = true;
   }).catch((fehler: unknown) => {
     // Fehlgeschlagenes Laden nicht merken: Der nächste Aufruf versucht es neu
@@ -448,4 +462,30 @@ export function keinNameAlsWert(w: string): boolean {
 function istName(w: string): boolean {
   const n = normal(w);
   return W.vornamen.has(n) || W.nachnamen.has(n);
+}
+
+/** Schlüssel eines Marker-Kürzels: ohne Groß-/Kleinschreibung, Bindestrich und Leerraum ("Ki 67" = "Ki-67" = "KI67") */
+const markerSchluessel = (w: string) => w.toLowerCase().replace(/[\s-]+/g, '');
+const MARKER = new Set(MARKER_KUERZEL.map(markerSchluessel));
+
+/**
+ * Kürzel eines Markers aus Pathologie und Labor ("CK20", "Ki-67", "PD-L1", "BRCA1/2"; seit 1.6.0)? Nur für die
+ * Verdachtsstellen. Reine Buchstabenkürzel bis 4 Zeichen ("ER", "ALK", "POLE") zählen nicht: Sie können Initialen, ein
+ * Handzeichen oder ein Name sein und bleiben dort verdächtig, wo sie es bisher waren.
+ */
+export function istMarkerKuerzel(w: string): boolean {
+  if (!MARKER.has(markerSchluessel(w))) return false;
+  return /[\d\/.&]/.test(w) || w.replace(/[^\p{L}]/gu, '').length >= 5;
+}
+
+/** Beugungsendungen, die vor dem Nachschlagen im Fachlexikon abgetrennt werden */
+const FACH_BEUGUNG = ['', 's', 'es', 'n', 'en', 'e', 'er', 'ern'];
+
+/**
+ * Medizinisch-biologisches Fachwort aus Wikidata oder Wiktionary, auch gebeugt ("Zytokeratine", "Granulozyten"; seit
+ * 1.6.0)? Nur als ganzes Wort. Vor- und Familiennamen stehen nicht in der Liste. NUR für die Verdachtsstellen.
+ */
+export function imFachlexikon(w: string): boolean {
+  const n = normalRoh(w);
+  return FACH_BEUGUNG.some((e) => n.length - e.length >= 4 && n.endsWith(e) && W.fachlexikon.has(n.slice(0, n.length - e.length)));
 }

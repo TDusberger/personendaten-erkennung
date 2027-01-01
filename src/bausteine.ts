@@ -2,7 +2,7 @@
 // Weniger stabil als die Hauptschnittstelle: kann sich mit jeder Version ändern, deshalb die Version fest einbinden.
 
 // Wörter und Wortlisten. Die nachgeladenen Listen in W brechen vor ladeWoerterbuecher() mit einem Fehler ab.
-export { abstand, bekanntesSachwort, esc, istKuerzel, MEHRDEUTIGE_ORTE, normal, siehtWieSachwortAus, tokens, W, type Token } from './stufe1/werkzeuge.ts';
+export { abstand, bekanntesSachwort, esc, imFachlexikon, istKuerzel, istMarkerKuerzel, MEHRDEUTIGE_ORTE, normal, siehtWieSachwortAus, tokens, W, type Token } from './stufe1/werkzeuge.ts';
 export { BERUFE } from './woerterbuecher/berufe.ts';
 export { DEUTSCH as NACHNAMEN_DEUTSCH } from './woerterbuecher/nachnamen.ts';
 export {

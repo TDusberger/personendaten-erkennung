@@ -21,7 +21,7 @@ npm baut das Paket dabei selbst (`prepare`). Während der Entwicklung geht auch 
 ```js
 import { erkenneStufe1, ladeWoerterbuecher } from 'personendaten-erkennung';
 
-await ladeWoerterbuecher(); // einmal: lädt rund 1,7 MB Wortlisten nach (gzip 0,7 MB)
+await ladeWoerterbuecher(); // einmal: lädt rund 2,2 MB Wortlisten nach (gzip 0,9 MB)
 const funde = erkenneStufe1('Herr Ludwig Brandstätter, geb. 14.03.1958'); // synchron
 // [{ typ: 'PATIENT', start: 5, ende: 24, text: 'Ludwig Brandstätter', regel: …, begruendung: …, entitaet: …, sicherheit: 'wahrscheinlich' }, …]
 ```
@@ -104,6 +104,20 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 | `personendaten-erkennung/quellen` | Quellen und Lizenzen der Wortlisten zum Anzeigen |
 
 ## Änderungen
+
+**1.6.0** (Fachwörter aus Pathologie und Labor für die Verdachtsstellen; Gleichheitsbeweis gegen 1.5.4: Korpus, gelesene
+Texte aller Einlesewege und Lasttexte ohne geänderte Stelle – die Erkennung liest die neuen Listen nicht)
+
+- **Neue nachgeladene Wortlisten** in der eigenen Menge `W.fachlexikon`: Eiweiße, Gene, Zellen, Gewebe, Anatomie, Marker,
+  Färbungen und Erreger aus **Wikidata** (CC0, 53.590 Wörter) und medizinisch-biologische Stichwörter mit Beugungsformen aus
+  dem deutschen **Wiktionary** (**CC BY-SA 4.0**, 9.403 Wörter, eigene Datei). Ohne Vor-, Familien- und Ortsnamen. Zusammen
+  rund 480 kB (gzip rund 210 kB), Dekodieren rund 35 ms; die Erstladung wächst dadurch nicht. Einzelheiten:
+  [docs/WORTLISTEN.md](docs/WORTLISTEN.md).
+- **Marker-Kürzel** (eigene Zusammenstellung, `marker-kuerzel.ts`): CK7, CK5/6, Ki-67, TTF-1, CD20, PD-L1, BRCA1/2 …
+- **Neue Exporte in `/bausteine`:** `imFachlexikon(wort)` (ganzes Wort, auch gebeugt) und `istMarkerKuerzel(wort)`.
+- Neue Skripte `fachwoerter-wikidata:erzeugen` und `fachwoerter-wiktionary:erzeugen` (der Name `fachwoerter:erzeugen` ist
+  für die BfArM/EMA/OpenThesaurus-Listen vergeben). Die Wikidata-Skripte weichen auf den Abfragedienst von Wikidata aus, wenn
+  QLever wegen seines Stundenbudgets ablehnt.
 
 **1.5.4** (Rückmeldung Nr. 29–32: „sicher“ nur mit passendem Wert, jetzt für alle Etiketten; Gleichheitsbeweis gegen
 1.5.3: Korpus, gelesene Texte aller Einlesewege und Lasttexte ohne geänderte Stelle)
@@ -389,6 +403,8 @@ gehören nach `.cache/woerterbuecher/` und **nie ins Repository**. Einzelheiten 
 | `npm run namensbremse:erzeugen` | Vor- und Familiennamen aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu |
 | `npm run arzneimittel:erzeugen` | Arzneimittel und Wirkstoffe aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu; braucht die Rohdaten der Namensbremse |
 | `npm run berufe:erzeugen` | Berufe und Tätigkeiten aus Wikidata | lädt das Skript selbst; `-- --neu` lädt neu |
+| `npm run fachwoerter-wikidata:erzeugen` | Eiweiße, Gene, Zellen, Gewebe, Anatomie, Marker, Färbungen, Erreger aus Wikidata | lädt das Skript selbst (`-- --neu` lädt neu, `-- --nur-vorhanden` nur mit den schon geladenen Abfragen); braucht die Rohdaten der Namensbremse |
+| `npm run fachwoerter-wiktionary:erzeugen` | `wiktionary/dewiktionary-latest-pages-articles.xml.bz2` | [dumps.wikimedia.org/dewiktionary/latest](https://dumps.wikimedia.org/dewiktionary/latest/); braucht `bzip2` |
 
-Reihenfolge: woerterbuecher → fachwoerter → englisch → namensbremse → arzneimittel → berufe, jeweils auch, wenn sich eine vorher erzeugte oder eine
+Reihenfolge: woerterbuecher → fachwoerter → englisch → namensbremse → arzneimittel → berufe → fachwoerter-wikidata → fachwoerter-wiktionary, jeweils auch, wenn sich eine vorher erzeugte oder eine
 handgepflegte Namensliste ändert. Danach Quelle und Stand in `src/quellen.ts` nachführen und `npm run lizenzen:schreiben`.
