@@ -110,6 +110,17 @@ zwischen Tabellenkopf und Zeilen trennt, was zusammengehört.
 
 ## Änderungen
 
+**1.6.3** (Anonymitäts-Check Nr. 35: weitere Namensspalten; Gleichheitsbeweis gegen 1.6.2: Korpus, gelesene Texte aller
+Einlesewege und Lasttexte ohne geänderte Stelle, ohne geänderten Typ, ohne neuen und ohne verlorenen Fund)
+
+- **Weitere Namensspalten** wie „Name“, in Tab-, `;`-, `|`- und CSV-Tabellen und als Etikett mit Doppelpunkt:
+  „Bewohner(in)“, „Klient(in)“, „Betreute(r)“ (`PATIENT`, im Kontext „allgemein“ `PERSON`), „Mitarbeiter(in)“
+  (`PERSONAL`), „Kunde/Kundin“, „Teilnehmer(in)“, „Mieter(in)“, „Schüler(in)“, „Person“ (`PERSON`). Bisher wurde unter
+  diesen Überschriften nur ein Name mit bekanntem Vornamen gefunden, und das unsicher; „Ottokar Wiesengrund“ fehlte.
+  „Versicherte(r)“ war schon Namensspalte und bleibt `PATIENT`. Als Etikett waren die meisten Wörter schon Rollen; neu
+  sind dort „Betreute(r)“, „Teilnehmerin“ und „Person“. Im Korpus ändert sich nur die Regel eines Funds
+  („Klient/in: Frau …“ jetzt `name-tabelle` statt `name-kontext`, Stelle und Typ gleich).
+
 **1.6.2** (Wunsch aus dem Anonymitäts-Check: Fachwortlisten nur laden, wer sie braucht; Gleichheitsbeweis gegen 1.6.1:
 Korpus, gelesene Texte aller Einlesewege und Lasttexte ohne geänderte Stelle)
 

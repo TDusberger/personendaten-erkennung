@@ -35,6 +35,11 @@ export function istKuerzelEtikett(e: string): boolean {
 /** Reihenfolge egal: Längere Bezeichnungen werden zuerst probiert. */
 const ETIKETTEN: Etikett[] = [
   E('patient(?:in)?|patient/in|patientenname|name|vorname|nachname|name, vorname|nachname, vorname|vor- und nachname|familienname|geburtsname|mädchenname|versicherte[rn]?|name des versicherten|name, vorname des versicherten', 'PATIENT'),
+  // Seit 1.6.3 (Anonymitäts-Check Nr. 35): weitere Namensspalten. Bewohner, Klient, Betreute wie "Name" (PATIENT, im
+  // Kontext "allgemein" PERSON), Mitarbeiter PERSONAL, die übrigen PERSON
+  E('bewohner(?:in)?|bewohner/in|klient(?:in)?|klient/in|betreute[rn]?', 'PATIENT'),
+  E('mitarbeiter(?:in)?|mitarbeiter/in', 'PERSONAL'),
+  E('kunde|kundin|kunde/kundin|teilnehmer(?:in)?|teilnehmer/in|mieter(?:in)?|mieter/in|schüler(?:in)?|schüler/in|person', 'PERSON'),
   E('geburtsdatum|geb\\.?-?datum|geboren(?: am)?|geb\\.(?: am)?|geburtstag', 'GEBURTSDATUM'),
   E('krankenkasse|krankenversicherung|kasse|versicherung|kostenträger|krankenkasse bzw\\. kostenträger|versicherungsträger|ik|ik-?nr\\.?|institutionskennzeichen|kassen-?ik', 'KRANKENKASSE'),
   // Alter: nur Werte ab 90 sind zu ersetzen (wie im Fließtext), siehe pruefeWert (seit 1.4.2)
